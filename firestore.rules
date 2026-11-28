@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isFamilyMember(familyId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid));
+    }
+
+    function isGuardian(familyId) {
+      return isFamilyMember(familyId) &&
+        get(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid)).data.role == 'guardian';
+    }
+
+    match /users/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /families/{familyId} {
+      allow read: if isFamilyMember(familyId);
+      allow create: if isSignedIn();
+      allow update, delete: if isGuardian(familyId);
+
+      match /members/{memberId} {
+        allow read: if isFamilyMember(familyId);
+        allow write: if isGuardian(familyId);
+      }
+
+      match /child_profiles/{childId} {
+        allow read: if isFamilyMember(familyId);
+        allow write: if isGuardian(familyId);
+      }
+
+      match /weekly_mission_templates/{templateId} {
+        allow read: if isFamilyMember(familyId);
+        allow write: if isGuardian(familyId);
+      }
+
+      match /point_transactions/{txId} {
+        allow read: if isFamilyMember(familyId);
+        allow create: if isGuardian(familyId);
+        allow update, delete: if false;
+      }
+
+      match /parent_approvals/{approvalId} {
+        allow read: if isFamilyMember(familyId);
+        allow write: if isGuardian(familyId);
+      }
+
+      match /wishes/{wishId} {
+        allow read: if isFamilyMember(familyId);
+        allow create: if isFamilyMember(familyId);
+        allow update, delete: if isGuardian(familyId);
+      }
+
+      match /reward_requests/{reqId} {
+        allow read: if isFamilyMember(familyId);
+        allow create: if isFamilyMember(familyId) && request.resource.data.status == 'pending';
+        allow update, delete: if isGuardian(familyId);
+      }
+
+      match /emotion_records/{recId} {
+        allow read: if isFamilyMember(familyId) && (resource.data.sharedWithParent == true || resource.data.ownerUid == request.auth.uid);
+        allow create, update: if isFamilyMember(familyId);
+        allow delete: if isGuardian(familyId) || resource.data.ownerUid == request.auth.uid;
+      }
+
+      match /{collection}/{docId} {
+        allow read: if isFamilyMember(familyId);
+        allow write: if isFamilyMember(familyId);
+      }
+    }
+  }
+}

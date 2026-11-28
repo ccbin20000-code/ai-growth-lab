@@ -1,0 +1,26 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+
+# API 라우트를 Netlify Functions로 연결 (SPA 리다이렉트보다 우선 적용)
+[[redirects]]
+  from = "/api/gemini"
+  to = "/.netlify/functions/gemini"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/health"
+  to = "/.netlify/functions/health"
+  status = 200
+  force = true
+
+# SPA 클라이언트 라우팅 지원 (직접 URL 접속 및 새로고침)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
