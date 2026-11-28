@@ -71,7 +71,7 @@ export const LoginPage: React.FC = () => {
                 <span>실제 가족 계정 (Firebase) 미연결 상태</span>
               </div>
               <p className="text-xs text-amber-800 leading-relaxed">
-                현재 배포 환경에 Firebase 설정(VITE_FIREBASE_*)이 연결되지 않았습니다. 연결되지 않은 회원가입 기능을 임의로 가장하지 않으며, 아래의 <strong>공모전 체험 모드</strong> 또는 <strong>브라우저 로컬 초기 설정</strong>으로 모든 기능을 즉시 사용하실 수 있습니다.
+                현재 클라우드 가족 계정 연동이 설정되어 있지 않습니다. 아래의 <strong>체험 모드</strong> 또는 <strong>브라우저 로컬 초기 설정</strong>으로 모든 핵심 기능을 즉시 사용하실 수 있습니다.
               </p>
             </div>
           )}
@@ -93,7 +93,7 @@ export const LoginPage: React.FC = () => {
               className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-[#8B5CF6] text-white text-sm font-bold hover:bg-violet-600 transition-colors min-h-[48px]"
             >
               <Sparkles className="w-4 h-4" />
-              회원가입 없이 공모전 체험하기
+              회원가입 없이 시작하기
             </button>
 
             <Link

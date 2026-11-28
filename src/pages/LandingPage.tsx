@@ -54,7 +54,7 @@ export const LandingPage: React.FC = () => {
               onClick={handleStartDemo}
               className="px-4 py-2 text-sm font-semibold text-white bg-[#8B5CF6] rounded-xl hover:bg-violet-600 transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
             >
-              공모전 체험하기
+              무료 체험하기
             </button>
           </div>
         </div>
@@ -70,8 +70,6 @@ export const LandingPage: React.FC = () => {
                 <span className="font-display font-bold text-[#8B5CF6]">AI GROWTH LAB</span>
                 <span aria-hidden="true">·</span>
                 <span>BIN.AI.STUDIO</span>
-                <span aria-hidden="true">·</span>
-                <span>2026 세종사이버대학교 AI학과 공모전 출품작</span>
               </div>
 
               <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold text-[#1E293B] leading-[1.22] max-w-2xl">
@@ -81,10 +79,10 @@ export const LandingPage: React.FC = () => {
               <p className="mt-4 text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl">
                 하루의 노력이 별이 되고, 모인 별이 꿈이 됩니다.
                 <br className="hidden sm:inline" /> 국어·영어·수학 교과 학습부터 예체능 연습과 생활습관까지,
-                부모님과 아이가 함께 요일별 미션을 만들고 AI 도우미 쑥쑥이와 자기주도 성장을 이어가세요.
+                부모님과 아이가 함께 요일별 미션을 만들고 성장 도우미 쑥쑥이와 자기주도 성장을 이어가세요.
               </p>
 
-              {/* 4 Required Action Buttons (공모전 체험하기 most prominent) */}
+              {/* 4 Main Action Buttons */}
               <div className="mt-8 flex flex-col sm:flex-row flex-wrap gap-3">
                 <button
                   type="button"
@@ -92,7 +90,7 @@ export const LandingPage: React.FC = () => {
                   className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-[#8B5CF6] text-white text-base font-bold shadow-lg shadow-violet-500/25 hover:bg-violet-600 transition-colors min-h-[52px] whitespace-nowrap"
                 >
                   <Sparkles className="w-5 h-5" />
-                  <span>회원가입 없이 공모전 체험하기</span>
+                  <span>회원가입 없이 시작하기</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
@@ -249,21 +247,21 @@ export const LandingPage: React.FC = () => {
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#22C55E] flex items-center justify-center">
                 <Award className="w-5 h-5" />
               </div>
-              <h3 className="mt-4 text-lg font-bold text-[#1E293B]">20종 칭찬 스티커 & AI 학부모 코칭</h3>
+              <h3 className="mt-4 text-lg font-bold text-[#1E293B]">20종 칭찬 스티커 & 성장 리포트</h3>
               <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                실제 활동기록을 바탕으로 칭찬 스티커와 주간·월간 성장 리포트를 생성하고, Gemini AI가 학부모님을 위한 맞춤 칭찬과 대화 질문을 제안합니다.
+                실제 활동기록을 바탕으로 칭찬 스티커와 주간·월간 성장 리포트를 생성하고, 자녀와 나눌 칭찬과 성장 요약을 제공합니다.
               </p>
             </div>
           </div>
 
           <div className="mt-10 rounded-3xl bg-[#1E293B] text-white p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div>
-              <p className="text-xs font-semibold text-violet-300">바로 실행되는 웹 애플리케이션</p>
+              <p className="text-xs font-semibold text-violet-300">바로 시작하는 성장 관리 웹앱</p>
               <h2 className="mt-1 text-xl sm:text-2xl font-bold">
                 지금 바로 꿈나무의 하루 미션을 완료해 보세요
               </h2>
               <p className="mt-1.5 text-sm text-slate-300">
-                미션 체크, 선택적 사진 첨부, 학습 타이머, 소원 상점, 학부모 승인, Gemini AI 연구소까지 모두 작동합니다.
+                미션 체크, 선택적 사진 첨부, 학습 타이머, 소원 상점, 학부모 승인, 교과·예체능·습관 연구소까지 모두 무료로 체험할 수 있습니다.
               </p>
             </div>
             <button
@@ -272,7 +270,7 @@ export const LandingPage: React.FC = () => {
               className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#8B5CF6] hover:bg-violet-500 text-white font-bold text-sm transition-colors whitespace-nowrap shrink-0 min-h-[48px]"
             >
               <CheckCircle2 className="w-4 h-4" />
-              공모전 체험 시작하기
+              무료 체험하기
             </button>
           </div>
         </section>
@@ -283,9 +281,9 @@ export const LandingPage: React.FC = () => {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <p>AI 우리 아이 성장 연구소 (AI GROWTH LAB) · Developed by BIN.AI.STUDIO</p>
           <div className="flex items-center gap-4">
-            <Link to="/about" className="hover:text-[#8B5CF6]">작품 소개</Link>
+            <Link to="/about" className="hover:text-[#8B5CF6]">서비스 소개</Link>
             <Link to="/privacy" className="hover:text-[#8B5CF6]">개인정보 보호 안내</Link>
-            <Link to="/demo" className="hover:text-[#8B5CF6]">공모전 체험</Link>
+            <Link to="/demo" className="hover:text-[#8B5CF6]">무료 체험하기</Link>
           </div>
         </div>
       </footer>

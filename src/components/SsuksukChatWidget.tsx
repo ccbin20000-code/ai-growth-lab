@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Loader2, MessageCircle, Send, X, AlertTriangle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { callGeminiApi } from '../lib/geminiClient';
+import { callGeminiApi, getAiErrorLabel } from '../lib/geminiClient';
 import { getLevelInfo } from '../lib/gamification';
 import { SsuksukAvatar } from './SsuksukCharacter';
 
@@ -10,6 +10,7 @@ interface ChatMsg {
   role: 'user' | 'assistant';
   text: string;
   isError?: boolean;
+  sourceLabel?: string;
 }
 
 const CHILD_QUICK_PROMPTS = [
@@ -87,6 +88,35 @@ export const SsuksukChatWidget: React.FC = () => {
     };
   }, [activeChild, levelInfo, state.wishes, state.activity_logs, todayKst, getMissionsForDate]);
 
+  const buildLocalDataReply = (topic: 'missions' | 'wish' | 'summary'): string => {
+    if (topic === 'missions') {
+      return `${activeChild.nickname}의 오늘(${todayKst}) 미션 현황이에요.\n• 완료한 미션: ${contextPayload.todayMissionsDone} / ${contextPayload.todayMissionsTotal}개 (${contextPayload.todayCompletionRate}%)\n• 현재 연속 도전: ${contextPayload.streakDays}일\n'오늘의 성장 미션' 메뉴에서 사진 없이 바로 완료 체크할 수 있어요!`;
+    }
+    if (topic === 'wish') {
+      const nw = contextPayload.nextWish;
+      if (!nw) {
+        return `현재 보유 포인트는 ${activeChild.gp.toLocaleString()} GP예요. '나의 소원 상점'에서 부모님과 함께 첫 소원을 등록해 보세요!`;
+      }
+      return nw.remainingGp === 0
+        ? `현재 ${activeChild.gp.toLocaleString()} GP를 모았어요! 목표 소원 '${nw.title}'(${nw.requiredGp.toLocaleString()} GP)을 바로 교환 신청할 수 있어요.`
+        : `현재 ${activeChild.gp.toLocaleString()} GP를 모았고, 목표 소원 '${nw.title}'(${nw.requiredGp.toLocaleString()} GP)까지 ${nw.remainingGp.toLocaleString()} GP 남았어요!`;
+    }
+    return `${activeChild.nickname} (${activeChild.grade}) 성장 요약\n• 성장 레벨: LEVEL ${levelInfo.level} (${levelInfo.title})\n• 보유 포인트: ${activeChild.gp.toLocaleString()} GP · 누적 경험치: ${activeChild.xp.toLocaleString()} XP\n• 최근 저장 활동: ${contextPayload.recentActivities.length}건\n기본 국어·영어·수학 학습 문제와 타이머, 성장 리포트는 언제든 이용하실 수 있어요.`;
+  };
+
+  const handleBasicInfoReply = (label: string, topic: 'missions' | 'wish' | 'summary') => {
+    setMessages((prev) => [
+      ...prev,
+      { id: `u_${Date.now()}`, role: 'user', text: label },
+      {
+        id: `b_${Date.now() + 1}`,
+        role: 'assistant',
+        text: buildLocalDataReply(topic),
+        sourceLabel: '기본 데이터 안내 (프로그램 계산 · AI 생성 아님)',
+      },
+    ]);
+  };
+
   const sendMessage = async (textToSend?: string) => {
     const text = (textToSend ?? input).trim();
     if (!text || loading) return;
@@ -104,14 +134,18 @@ export const SsuksukChatWidget: React.FC = () => {
     });
 
     if (res.ok && res.text) {
-      setMessages((prev) => [...prev, { id: `a_${Date.now()}`, role: 'assistant', text: res.text! }]);
+      setMessages((prev) => [
+        ...prev,
+        { id: `a_${Date.now()}`, role: 'assistant', text: res.text!, sourceLabel: 'AI 응답' },
+      ]);
     } else {
       setMessages((prev) => [
         ...prev,
         {
           id: `e_${Date.now()}`,
           role: 'assistant',
-          text: res.error || 'AI 응답을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.',
+          text: res.error || '현재 AI 학습 서비스가 연결되어 있지 않습니다. 기본 학습 기능은 정상적으로 이용하실 수 있습니다.',
+          sourceLabel: getAiErrorLabel(res.code),
           isError: true,
         },
       ]);
@@ -146,9 +180,13 @@ export const SsuksukChatWidget: React.FC = () => {
             <div className="flex items-center gap-2.5 min-w-0">
               <SsuksukAvatar stage={levelInfo.treeStage} size={40} className="shrink-0" />
               <div className="min-w-0">
-                <p className="text-sm font-bold text-[#1E293B] truncate">AI 성장 도우미 쑥쑥이</p>
+                <p className="text-sm font-bold text-[#1E293B] truncate">성장 도우미 쑥쑥이</p>
                 <p className="text-xs text-slate-500 truncate">
-                  {aiHealth.aiConfigured ? `Gemini 연결됨 · ${activeChild.nickname}` : 'Gemini 미연결 상태'}
+                  {aiHealth.aiAvailable
+                    ? `AI 연결됨 · ${activeChild.nickname}`
+                    : aiHealth.statusCode === 'TERMS_RESTRICTED'
+                    ? '기본 안내 모드 (아동 보호 약관 적용)'
+                    : '기본 안내 모드 (AI 미연결)'}
                 </p>
               </div>
             </div>
@@ -189,10 +227,10 @@ export const SsuksukChatWidget: React.FC = () => {
             </span>
           </div>
 
-          {!aiHealth.aiConfigured && (
-            <div className="mx-4 mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
+          {!aiHealth.aiAvailable && (
+            <div className="mx-4 mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>서버 환경변수(GEMINI_API_KEY)가 설정되지 않아 AI 응답이 비활성화되어 있습니다.</span>
+              <span>{aiHealth.message}</span>
             </div>
           )}
 
@@ -205,10 +243,13 @@ export const SsuksukChatWidget: React.FC = () => {
                     m.role === 'user'
                       ? 'bg-[#8B5CF6] text-white'
                       : m.isError
-                      ? 'bg-rose-50 border border-rose-200 text-rose-800'
+                      ? 'bg-amber-50 border border-amber-200 text-amber-900'
                       : 'bg-slate-100 text-[#1E293B]'
                   }`}
                 >
+                  {m.sourceLabel && (
+                    <p className="text-[10px] font-bold opacity-75 mb-1">{m.sourceLabel}</p>
+                  )}
                   {m.text}
                 </div>
               </div>
@@ -217,25 +258,47 @@ export const SsuksukChatWidget: React.FC = () => {
               <div className="flex justify-start">
                 <div className="bg-slate-100 text-slate-600 rounded-2xl px-3.5 py-2.5 text-sm inline-flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin text-[#8B5CF6]" />
-                  <span>쑥쑥이가 생각하고 있어요...</span>
+                  <span>쑥쑥이가 확인하고 있어요...</span>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Quick prompts */}
+          {/* Basic local data shortcuts (explicitly non-AI) + Quick prompts */}
           <div className="px-4 py-2 border-t border-slate-100 overflow-x-auto flex gap-1.5">
-            {quickPrompts.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => sendMessage(q)}
-                disabled={loading}
-                className="px-3 py-1.5 text-xs font-medium rounded-xl bg-[#EDE9FE] text-[#6D28D9] hover:bg-violet-200 transition-colors whitespace-nowrap shrink-0"
-              >
-                {q}
-              </button>
-            ))}
+            <button
+              type="button"
+              onClick={() => handleBasicInfoReply('오늘 미션 현황 알려줘', 'missions')}
+              className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 whitespace-nowrap shrink-0"
+            >
+              오늘 미션 현황
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBasicInfoReply('소원 포인트 얼마나 남았어?', 'wish')}
+              className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 whitespace-nowrap shrink-0"
+            >
+              남은 소원 포인트
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBasicInfoReply('내 성장 요약 보여줘', 'summary')}
+              className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 whitespace-nowrap shrink-0"
+            >
+              내 성장 요약
+            </button>
+            {aiHealth.aiAvailable &&
+              quickPrompts.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => sendMessage(q)}
+                  disabled={loading}
+                  className="px-3 py-1.5 text-xs font-medium rounded-xl bg-[#EDE9FE] text-[#6D28D9] hover:bg-violet-200 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {q}
+                </button>
+              ))}
           </div>
 
           {/* Input */}

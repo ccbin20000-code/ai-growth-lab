@@ -23,7 +23,7 @@ import {
   SUBJECT_OPTIONS,
 } from '../data/catalogs';
 import { DAY_ORDER, DAY_SHORT_LABELS } from '../lib/dateKst';
-import { callGeminiApi } from '../lib/geminiClient';
+import { callGeminiApi, getAiErrorLabel, type AiErrorCode } from '../lib/geminiClient';
 import type { ArtsConfig, DayOfWeek, MissionCategory, SubjectConfig, WeeklyMissionTemplate } from '../types/growth';
 
 interface AiOnboardingPlan {
@@ -104,7 +104,7 @@ export const OnboardingPage: React.FC = () => {
 
   // STEP 7
   const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<{ code?: string; message: string } | null>(null);
   const [aiPlan, setAiPlan] = useState<AiOnboardingPlan | null>(null);
   const [editableMissions, setEditableMissions] = useState<AiOnboardingPlan['weeklyMissions']>([]);
   const [parentPlanApproved, setParentPlanApproved] = useState(false);
@@ -228,7 +228,10 @@ export const OnboardingPage: React.FC = () => {
       const missions = Array.isArray(res.data.weeklyMissions) ? res.data.weeklyMissions : [];
       setEditableMissions(missions.length > 0 ? missions : buildLocalDraftMissions());
     } else {
-      setAiError(res.error || 'AI 성장계획 생성 중 오류가 발생했습니다.');
+      setAiError({
+        code: res.code,
+        message: res.error || 'AI 성장계획 생성 중 오류가 발생했습니다.',
+      });
       if (editableMissions.length === 0) {
         setEditableMissions(buildLocalDraftMissions());
       }
@@ -847,31 +850,44 @@ export const OnboardingPage: React.FC = () => {
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-[#1E293B]">Gemini AI 맞춤형 성장계획 생성</h2>
+                  <h2 className="text-base font-bold text-[#1E293B]">맞춤형 주간 성장계획 구성</h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {aiHealth.aiConfigured
-                      ? `Gemini 모델(${aiHealth.model})이 설정 정보를 분석해 월~일 주간 미션을 설계합니다.`
-                      : 'Gemini API 미연결 시에도 직접 설정한 과목·예체능 기반으로 초안을 생성하고 수정할 수 있습니다.'}
+                    {aiHealth.aiAvailable
+                      ? '설정 정보를 바탕으로 AI 주간 성장계획을 생성하거나 기본 초안을 편집할 수 있습니다.'
+                      : 'AI 미연결 상태에서도 직접 설정한 과목·예체능·생활습관 기반 기본 초안을 바로 구성하고 수정할 수 있습니다.'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleGenerateAiPlan}
-                  disabled={aiLoading}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#8B5CF6] text-white text-sm font-semibold hover:bg-violet-600 disabled:opacity-50 min-h-[44px]"
-                >
-                  {aiLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                  {aiPlan ? 'AI 성장계획 다시 생성' : 'Gemini AI 성장계획 생성하기'}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiError(null);
+                      setAiPlan(null);
+                      setEditableMissions(buildLocalDraftMissions());
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 min-h-[44px]"
+                  >
+                    기본 초안 불러오기
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleGenerateAiPlan}
+                    disabled={aiLoading}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#8B5CF6] text-white text-sm font-semibold hover:bg-violet-600 disabled:opacity-50 min-h-[44px]"
+                  >
+                    {aiLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                    {aiPlan ? 'AI 성장계획 다시 생성' : 'AI 성장계획 생성하기'}
+                  </button>
+                </div>
               </div>
 
               {aiError && (
                 <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-800 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-semibold">AI 연결 안내</p>
-                    <p className="mt-0.5">{aiError}</p>
-                    <p className="mt-1">아래에 선택하신 과목·예체능·습관 기준의 편집 가능한 기본 주간 계획을 준비했습니다.</p>
+                    <p className="font-semibold">AI 기능 안내 · {getAiErrorLabel(aiError.code)}</p>
+                    <p className="mt-0.5">{aiError.message}</p>
+                    <p className="mt-1">아래에 선택하신 과목·예체능·습관 기준의 기본 초안 미션(프로그램 제공 · AI 생성 아님)을 준비했습니다.</p>
                   </div>
                 </div>
               )}
@@ -892,7 +908,9 @@ export const OnboardingPage: React.FC = () => {
               {/* Editable mission list before saving */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#1E293B]">추천 주간 미션 확인 및 수정 ({editableMissions.length}개)</h3>
+                  <h3 className="text-sm font-bold text-[#1E293B]">
+                    {aiPlan ? 'AI 추천' : '기본 초안 (프로그램 제공 · AI 생성 아님)'} 주간 미션 확인 및 수정 ({editableMissions.length}개)
+                  </h3>
                   <button
                     type="button"
                     onClick={() =>

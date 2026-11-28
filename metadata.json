@@ -1,6 +1,6 @@
 {
   "name": "AI 우리 아이 성장 연구소 (AI GROWTH LAB)",
-  "description": "공부도, 꿈도, 습관도 매일 한 뼘씩 성장하는 AI 기반 맞춤형 아동·학부모 성장 관리 웹앱 (BIN.AI.STUDIO · 2026 세종사이버대학교 AI학과 공모전 출품작)",
+  "description": "공부도, 꿈도, 습관도 매일 한 뼘씩 성장하는 AI 기반 맞춤형 아동·학부모 성장 관리 웹앱 (BIN.AI.STUDIO)",
   "requestFramePermissions": [
     "microphone",
     "camera"

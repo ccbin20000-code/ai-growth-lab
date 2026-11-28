@@ -156,7 +156,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [todayKst, setTodayKst] = useState<string>(() => getKstTodayString());
   const [aiHealth, setAiHealth] = useState<HealthStatus>({
     ok: true,
-    aiConfigured: true,
+    aiConfigured: false,
+    aiAvailable: false,
+    statusCode: 'AI_NOT_CONFIGURED',
+    message: '현재 AI 학습 서비스가 연결되어 있지 않습니다. 기본 학습 기능은 정상적으로 이용하실 수 있습니다.',
     model: 'gemini-4-hydrogen',
   });
   const [celebration, setCelebration] = useState<CelebrationEvent | null>(null);

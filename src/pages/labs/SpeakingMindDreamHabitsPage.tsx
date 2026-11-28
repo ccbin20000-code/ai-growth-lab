@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { EMOTION_OPTIONS, HABIT_OPTIONS, SPEAKING_TOPICS } from '../../data/catalogs';
-import { callGeminiApi } from '../../lib/geminiClient';
+import { getBasicDreamGuide } from '../../data/basicLearningBank';
+import { callGeminiApi, getAiErrorLabel, type AiErrorCode } from '../../lib/geminiClient';
 import type { EmotionRecord } from '../../types/growth';
 
 /* -------------------------------------------------------------------------- */
@@ -45,7 +46,7 @@ export const SpeakingLabPage: React.FC = () => {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ code?: string; message: string; isMicNotice?: boolean } | null>(null);
   const [feedback, setFeedback] = useState<{
     praise: string;
     repeatedWordsNote: string;
@@ -89,7 +90,10 @@ export const SpeakingLabPage: React.FC = () => {
       setRecording(true);
       timerRef.current = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
     } catch {
-      setError('마이크 권한을 사용할 수 없어 텍스트 발표 연습 모드로 전환합니다. 타이머와 함께 직접 입력해 보세요.');
+      setError({
+        isMicNotice: true,
+        message: '마이크 권한을 사용할 수 없어 텍스트 발표 연습 모드로 전환합니다. 타이머와 함께 직접 입력해 보세요.',
+      });
       setRecording(true);
       timerRef.current = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
     }
@@ -117,7 +121,10 @@ export const SpeakingLabPage: React.FC = () => {
     if (res.ok && res.data) {
       setFeedback(res.data);
     } else {
-      setError(res.error || 'AI 피드백을 불러오지 못했지만 발표 기록과 반복 표현 분석이 저장되었습니다.');
+      setError({
+        code: res.code,
+        message: `${res.error || 'AI 피드백을 불러오지 못했습니다.'} (발표 기록과 반복 표현 분석은 정상적으로 저장되었습니다.)`,
+      });
     }
 
     saveSpeakingRecord({
@@ -217,12 +224,17 @@ export const SpeakingLabPage: React.FC = () => {
 
         {repeatedLive.length > 0 && (
           <div className="text-xs text-slate-600">
-            <strong>반복된 표현 분석:</strong>{' '}
+            <strong>반복된 표현 분석 (프로그램 계산 · AI 생성 아님):</strong>{' '}
             {repeatedLive.map((r) => `${r.word}(${r.count}회)`).join(' · ')}
           </div>
         )}
 
-        {error && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">{error}</p>}
+        {error && (
+          <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 space-y-0.5">
+            <p className="font-bold">{error.isMicNotice ? '마이크 안내' : `AI 기능 안내 · ${getAiErrorLabel(error.code)}`}</p>
+            <p>{error.message}</p>
+          </div>
+        )}
 
         <button
           type="button"
@@ -273,8 +285,9 @@ export const MindLabPage: React.FC = () => {
   const [journal, setJournal] = useState('');
   const [shareWithParent, setShareWithParent] = useState(false); // Private by default!
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [latestResponse, setLatestResponse] = useState<EmotionRecord['aiResponse']>(undefined);
+  const [responseIsAi, setResponseIsAi] = useState(false);
 
   const records = state.emotion_records.filter((e) => e.childId === activeChild.id);
 
@@ -311,7 +324,13 @@ export const MindLabPage: React.FC = () => {
         }
       : undefined;
 
-    if (!res.ok) setError(res.error || 'AI 공감 메시지를 불러오지 못했지만 감정 기록은 비공개로 저장되었습니다.');
+    if (!res.ok) {
+      setError({
+        code: res.code,
+        message: `${res.error || 'AI 공감 메시지를 불러오지 못했습니다.'} (감정 기록은 비공개로 안전하게 저장되었습니다.)`,
+      });
+    }
+    setResponseIsAi(Boolean(res.ok && res.data));
     setLatestResponse(aiResponse);
 
     saveEmotionRecord({
@@ -396,7 +415,12 @@ export const MindLabPage: React.FC = () => {
           <span>이 감정 기록을 부모님과 공유할게요 (체크하지 않으면 나만 볼 수 있는 비공개로 저장됩니다)</span>
         </label>
 
-        {error && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">{error}</p>}
+        {error && (
+          <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 space-y-0.5">
+            <p className="font-bold">AI 기능 안내 · {getAiErrorLabel(error.code)}</p>
+            <p>{error.message}</p>
+          </div>
+        )}
 
         <button
           type="submit"
@@ -420,6 +444,9 @@ export const MindLabPage: React.FC = () => {
             </div>
           )}
           <div className="rounded-3xl bg-[#EDE9FE]/50 border border-violet-200 p-5 space-y-1.5 text-sm">
+            <p className="text-[11px] font-semibold text-[#6D28D9]">
+              {responseIsAi ? 'AI 공감 메시지' : '기본 안전 안내 (프로그램 제공 · AI 생성 아님)'}
+            </p>
             <p className="font-bold text-[#5B21B6]">{latestResponse.empathy}</p>
             <p className="text-xs text-slate-700">{latestResponse.encouragement}</p>
             <p className="text-xs text-[#6D28D9]">{latestResponse.gentleQuestion}</p>
@@ -478,8 +505,9 @@ export const DreamLabPage: React.FC = () => {
   const [weeklyGoal, setWeeklyGoal] = useState(activeChild.weeklyGoal);
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [aiLinks, setAiLinks] = useState<DreamLinkResult | null>(null);
+  const [isAiLinks, setIsAiLinks] = useState(false);
   const [saved, setSaved] = useState(false);
 
   const handleSaveDream = (e: React.FormEvent) => {
@@ -495,6 +523,16 @@ export const DreamLabPage: React.FC = () => {
     window.setTimeout(() => setSaved(false), 2500);
   };
 
+  const handleLoadBasicGuide = () => {
+    const guide = getBasicDreamGuide(dream.trim() || activeChild.dream);
+    setError(null);
+    setAiLinks(guide);
+    setIsAiLinks(false);
+    if (guide.requiredSkills?.length) {
+      updateChildProfile(activeChild.id, { dreamSkills: guide.requiredSkills });
+    }
+  };
+
   const handleGenerateLinks = async () => {
     setLoading(true);
     setError(null);
@@ -505,11 +543,15 @@ export const DreamLabPage: React.FC = () => {
     });
     if (res.ok && res.data) {
       setAiLinks(res.data);
+      setIsAiLinks(true);
       if (res.data.requiredSkills?.length) {
         updateChildProfile(activeChild.id, { dreamSkills: res.data.requiredSkills });
       }
     } else {
-      setError(res.error || 'AI 꿈-교과 연계 분석을 불러오지 못했습니다.');
+      setError({
+        code: res.code,
+        message: res.error || 'AI 꿈-교과 연계 분석을 불러오지 못했습니다. 기본 꿈·교과 연계 안내를 바로 확인하실 수 있습니다.',
+      });
     }
     setLoading(false);
   };
@@ -520,32 +562,50 @@ export const DreamLabPage: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-[#1E293B]">AI 꿈 연구소</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            장래 희망은 언제든 바꿀 수 있어요. AI가 내 꿈과 국어·영어·수학·예체능 공부를 재미있게 연결해 줍니다.
+            장래 희망은 언제든 바꿀 수 있어요. 내 꿈과 국어·영어·수학·예체능 공부를 재미있게 연결해 보세요.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleGenerateLinks}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#8B5CF6] text-white text-xs font-bold hover:bg-violet-600 disabled:opacity-50 min-h-[42px] whitespace-nowrap"
-        >
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-          AI 꿈 · 교과목 연계 추천
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleLoadBasicGuide}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 min-h-[42px] whitespace-nowrap"
+          >
+            <Compass className="w-4 h-4 text-[#8B5CF6]" />
+            기본 꿈·교과 연계 보기
+          </button>
+          <button
+            type="button"
+            onClick={handleGenerateLinks}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#8B5CF6] text-white text-xs font-bold hover:bg-violet-600 disabled:opacity-50 min-h-[42px] whitespace-nowrap"
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+            AI 꿈 · 교과목 연계 추천
+          </button>
+        </div>
       </div>
 
       {error && (
         <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
+          <div className="space-y-0.5">
+            <p className="font-bold">AI 기능 안내 · {getAiErrorLabel(error.code)}</p>
+            <p>{error.message}</p>
+          </div>
         </div>
       )}
 
       {aiLinks && (
         <section className="rounded-3xl bg-white border border-violet-200 shadow-sm p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <Compass className="w-5 h-5 text-[#8B5CF6]" />
-            <h2 className="text-base font-bold text-[#5B21B6]">'{dream}' 꿈과 교과목 연결 지도</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Compass className="w-5 h-5 text-[#8B5CF6]" />
+              <h2 className="text-base font-bold text-[#5B21B6]">'{dream}' 꿈과 교과목 연결 지도</h2>
+            </div>
+            <span className="text-[11px] font-semibold text-slate-500">
+              {isAiLinks ? 'AI 맞춤 분석' : '기본 학습 안내 (프로그램 제공 · AI 생성 아님)'}
+            </span>
           </div>
           <p className="text-sm font-semibold text-[#1E293B]">{aiLinks.cheerMessage}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">

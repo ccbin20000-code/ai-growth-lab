@@ -18,8 +18,9 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CATEGORY_META } from '../data/catalogs';
+import { getBasicWeeklyMissionTemplate } from '../data/basicLearningBank';
 import { DAY_LABELS, DAY_ORDER, DAY_SHORT_LABELS, DAY_THEMES } from '../lib/dateKst';
-import { callGeminiApi } from '../lib/geminiClient';
+import { callGeminiApi, getAiErrorLabel, type AiErrorCode } from '../lib/geminiClient';
 import type { DayOfWeek, MissionCategory, WeeklyMissionTemplate } from '../types/growth';
 
 interface AiRecommendedMission {
@@ -95,9 +96,10 @@ export const MissionSettingsPage: React.FC = () => {
   // AI Weekly Mission Recommendation Modal
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<{ code?: string; message: string } | null>(null);
   const [aiSummary, setAiSummary] = useState('');
   const [aiDrafts, setAiDrafts] = useState<AiRecommendedMission[]>([]);
+  const [aiDraftSource, setAiDraftSource] = useState<'ai' | 'basic'>('ai');
   const [aiParentApproved, setAiParentApproved] = useState(false);
 
   const [notice, setNotice] = useState<string | null>(null);
@@ -204,6 +206,18 @@ export const MissionSettingsPage: React.FC = () => {
     flashNotice(`${specialDate} 특별 미션이 등록되었습니다.`);
   };
 
+  const handleLoadBasicTemplate = () => {
+    setAiModalOpen(true);
+    setAiLoading(false);
+    setAiError(null);
+    setAiParentApproved(false);
+    setAiDraftSource('basic');
+    setAiSummary(
+      `기본 추천 주간 미션입니다 (프로그램 제공 · AI 생성 아님). '${activeChild.dream}' 꿈과 교과·습관 균형을 고려해 월~일 초안을 준비했으며, 자유롭게 수정 후 부모님 승인 시 추가됩니다.`
+    );
+    setAiDrafts(getBasicWeeklyMissionTemplate(activeChild.dream));
+  };
+
   const handleRequestAiRecommendations = async () => {
     setAiModalOpen(true);
     setAiLoading(true);
@@ -229,10 +243,15 @@ export const MissionSettingsPage: React.FC = () => {
     });
 
     if (res.ok && res.data) {
-      setAiSummary(res.data.summary || '아이의 학년과 꿈에 맞춘 주간 미션 추천입니다.');
+      setAiDraftSource('ai');
+      setAiSummary(res.data.summary || '아이의 학년과 꿈에 맞춘 AI 주간 미션 추천입니다.');
       setAiDrafts(Array.isArray(res.data.missions) ? res.data.missions : []);
     } else {
-      setAiError(res.error || 'AI 주간 미션 추천을 불러오지 못했습니다.');
+      setAiError({
+        code: res.code,
+        message: res.error || 'AI 주간 미션 추천을 불러오지 못했습니다.',
+      });
+      setAiDrafts([]);
     }
     setAiLoading(false);
   };
@@ -243,7 +262,7 @@ export const MissionSettingsPage: React.FC = () => {
     const toAdd = aiDrafts.map((m, idx) => ({
       title: m.title,
       category: m.category || 'other',
-      description: `${m.method}${m.reason ? ` (추천 이유: ${m.reason})` : ''}`,
+      description: `${m.method}${m.reason ? ` (${aiDraftSource === 'ai' ? 'AI 추천 이유' : '기본 추천 이유'}: ${m.reason})` : ''}`,
       targetMinutes: Number(m.targetMinutes) || 15,
       targetAmount: m.targetAmount || '1회',
       dayOfWeek: DAY_ORDER.includes(m.dayOfWeek) ? m.dayOfWeek : 'mon',
@@ -260,7 +279,9 @@ export const MissionSettingsPage: React.FC = () => {
     }));
     addMultipleMissionTemplates(toAdd);
     setAiModalOpen(false);
-    flashNotice(`부모님 승인 완료! 기존 미션을 유지한 채 AI 추천 미션 ${toAdd.length}개가 추가되었습니다.`);
+    flashNotice(
+      `부모님 승인 완료! 기존 미션을 유지한 채 ${aiDraftSource === 'ai' ? 'AI 추천' : '기본 추천'} 미션 ${toAdd.length}개가 추가되었습니다.`
+    );
   };
 
   return (
@@ -278,11 +299,18 @@ export const MissionSettingsPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={handleLoadBasicTemplate}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 min-h-[42px] whitespace-nowrap"
+          >
+            기본 주간 미션 추천
+          </button>
+          <button
+            type="button"
             onClick={handleRequestAiRecommendations}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#8B5CF6] text-white text-xs font-bold hover:bg-violet-600 min-h-[42px] whitespace-nowrap"
           >
             <Sparkles className="w-4 h-4" />
-            Gemini AI 주간 미션 추천
+            AI 주간 미션 추천
           </button>
           <button
             type="button"
@@ -906,9 +934,11 @@ export const MissionSettingsPage: React.FC = () => {
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
-                <h3 className="text-base font-bold text-[#1E293B]">Gemini AI 맞춤형 주간 미션 추천</h3>
+                <h3 className="text-base font-bold text-[#1E293B]">
+                  {aiDraftSource === 'basic' ? '기본 주간 미션 추천 (프로그램 제공 · AI 생성 아님)' : 'AI 맞춤형 주간 미션 추천'}
+                </h3>
                 <p className="text-xs text-slate-500">
-                  {aiHealth.aiConfigured ? `모델: ${aiHealth.model}` : 'Gemini API 미연결'} · 기존 미션을 덮어쓰지 않고 승인 시에만 추가됩니다.
+                  {aiHealth.aiAvailable ? 'AI 연결 정상' : 'AI 미연결 · 기본 추천/직접 등록 이용 가능'} · 기존 미션을 덮어쓰지 않고 승인 시에만 추가됩니다.
                 </p>
               </div>
               <button type="button" onClick={() => setAiModalOpen(false)} className="p-2 rounded-xl hover:bg-slate-100">
@@ -925,12 +955,21 @@ export const MissionSettingsPage: React.FC = () => {
                   </p>
                 </div>
               ) : aiError ? (
-                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 flex items-start gap-2.5">
-                  <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold">AI 미션 추천을 불러올 수 없습니다</p>
-                    <p className="text-xs mt-1">{aiError}</p>
+                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 space-y-3">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">AI 기능 안내 · {getAiErrorLabel(aiError.code)}</p>
+                      <p className="text-xs mt-1">{aiError.message}</p>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleLoadBasicTemplate}
+                    className="px-4 py-2 rounded-xl bg-white border border-amber-300 text-amber-950 text-xs font-bold hover:bg-amber-100"
+                  >
+                    기본 주간 미션 초안 불러오기 (프로그램 제공 · AI 생성 아님)
+                  </button>
                 </div>
               ) : (
                 <>
@@ -1009,7 +1048,7 @@ export const MissionSettingsPage: React.FC = () => {
                       className="w-4 h-4 accent-[#22C55E]"
                     />
                     <span className="text-xs font-semibold text-emerald-900">
-                      부모님이 위 AI 추천 미션을 확인하고 승인합니다. (기존 미션은 삭제되지 않고 유지됩니다)
+                      부모님이 위 {aiDraftSource === 'ai' ? 'AI 추천' : '기본 추천'} 미션을 확인하고 승인합니다. (기존 미션은 삭제되지 않고 유지됩니다)
                     </span>
                   </label>
                 </>

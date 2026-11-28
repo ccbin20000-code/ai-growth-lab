@@ -3,7 +3,8 @@ import { AlertTriangle, CheckCircle2, Lightbulb, Loader2, Mic, MicOff, PenLine, 
 import { PhotoAttachmentField } from '../../components/PhotoAttachmentField';
 import { useApp } from '../../context/AppContext';
 import { THINKING_PROMPTS, WRITING_GENRES } from '../../data/catalogs';
-import { callGeminiApi } from '../../lib/geminiClient';
+import { analyzeWritingLocally } from '../../data/basicLearningBank';
+import { callGeminiApi, getAiErrorLabel, type AiErrorCode } from '../../lib/geminiClient';
 import type { WritingRecord } from '../../types/growth';
 
 /* -------------------------------------------------------------------------- */
@@ -20,8 +21,9 @@ export const WritingLabPage: React.FC = () => {
   const [listening, setListening] = useState(false);
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [aiFeedback, setAiFeedback] = useState<WritingRecord['aiFeedback']>(undefined);
+  const [showLocalCheck, setShowLocalCheck] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
@@ -81,7 +83,11 @@ export const WritingLabPage: React.FC = () => {
         setRevisedContent(originalContent.trim());
       }
     } else {
-      setError(res.error || 'AI 글쓰기 피드백을 불러오지 못했습니다.');
+      setError({
+        code: res.code,
+        message: res.error || 'AI 글쓰기 피드백을 불러오지 못했습니다. 작성본 저장과 기본 자가 점검은 바로 이용하실 수 있습니다.',
+      });
+      setShowLocalCheck(true);
     }
     setLoading(false);
   };
@@ -116,6 +122,8 @@ export const WritingLabPage: React.FC = () => {
   };
 
   const records = state.writing_records.filter((w) => w.childId === activeChild.id);
+  const activeDraftText = currentRecordId ? revisedContent || originalContent : originalContent;
+  const localCheck = analyzeWritingLocally(title, activeDraftText);
 
   return (
     <div className="space-y-6">
@@ -151,7 +159,10 @@ export const WritingLabPage: React.FC = () => {
       {error && (
         <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
+          <div className="space-y-0.5">
+            <p className="font-bold">AI 기능 안내 · {getAiErrorLabel(error.code)}</p>
+            <p>{error.message}</p>
+          </div>
         </div>
       )}
 
@@ -229,6 +240,15 @@ export const WritingLabPage: React.FC = () => {
           </button>
           <button
             type="button"
+            disabled={!originalContent.trim()}
+            onClick={() => setShowLocalCheck((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 disabled:opacity-40 min-h-[42px]"
+          >
+            <CheckCircle2 className="w-4 h-4 text-[#22C55E]" />
+            {showLocalCheck ? '기본 자가 점검 닫기' : '기본 자가 점검 (프로그램 제공)'}
+          </button>
+          <button
+            type="button"
             disabled={loading || !originalContent.trim()}
             onClick={handleRequestFeedback}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#8B5CF6] text-white text-xs font-bold hover:bg-violet-600 disabled:opacity-40 min-h-[42px]"
@@ -269,6 +289,37 @@ export const WritingLabPage: React.FC = () => {
             <p className="text-sm text-[#1E293B] leading-relaxed whitespace-pre-wrap">{revisedContent}</p>
           </div>
         </div>
+      )}
+
+      {/* Local Rule-based Self-Check (Explicitly Non-AI) */}
+      {showLocalCheck && activeDraftText.trim() && (
+        <section className="rounded-3xl bg-white border border-emerald-200 p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-semibold text-emerald-700">기본 글쓰기 자가 점검 (프로그램 제공 · AI 생성 아님)</p>
+              <h2 className="text-base font-bold text-[#1E293B] mt-0.5">내 글 스스로 살펴보기</h2>
+            </div>
+            <span className="text-xs font-num text-slate-600">
+              글자 수 {localCheck.charCount}자 · 문장 {localCheck.sentenceCount}개 · 문단 {localCheck.paragraphCount}개
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            {localCheck.checks.map((c) => (
+              <div
+                key={c.label}
+                className={`rounded-2xl border p-3.5 ${
+                  c.done ? 'bg-emerald-50/70 border-emerald-200' : 'bg-[#F8FAFC] border-slate-200'
+                }`}
+              >
+                <p className={`font-bold ${c.done ? 'text-emerald-800' : 'text-[#1E293B]'}`}>
+                  {c.done ? '✓ ' : '○ '}
+                  {c.label}
+                </p>
+                <p className="text-slate-600 mt-1">{c.tip}</p>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* 9-Point AI Feedback */}
@@ -341,7 +392,7 @@ export const ThinkingLabPage: React.FC = () => {
   const [promptIdx, setPromptIdx] = useState(0);
   const [answer, setAnswer] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [latestFeedback, setLatestFeedback] = useState<{ praise: string; insight: string; followUpQuestions: string[] } | null>(null);
 
   const currentPrompt = THINKING_PROMPTS[promptIdx % THINKING_PROMPTS.length];
@@ -360,7 +411,12 @@ export const ThinkingLabPage: React.FC = () => {
     });
 
     const feedback = res.ok && res.data ? res.data : undefined;
-    if (!res.ok) setError(res.error || 'AI 피드백을 불러오지 못했지만, 나의 생각은 안전하게 저장되었습니다.');
+    if (!res.ok) {
+      setError({
+        code: res.code,
+        message: `${res.error || 'AI 피드백을 불러오지 못했습니다.'} (작성한 나의 생각은 안전하게 저장되고 포인트가 적립되었습니다.)`,
+      });
+    }
     if (feedback) setLatestFeedback(feedback);
 
     saveThinkingRecord({
@@ -419,7 +475,12 @@ export const ThinkingLabPage: React.FC = () => {
           className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-sm"
         />
 
-        {error && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">{error}</p>}
+        {error && (
+          <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 space-y-0.5">
+            <p className="font-bold">AI 기능 안내 · {getAiErrorLabel(error.code)}</p>
+            <p>{error.message}</p>
+          </div>
+        )}
 
         <button
           type="submit"

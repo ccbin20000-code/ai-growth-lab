@@ -269,7 +269,7 @@ export function createDemoInitialState(): AppState {
     families: [
       {
         id: DEMO_FAMILY_ID,
-        name: '꿈나무 성장 가족 (공모전 체험)',
+        name: '꿈나무 성장 가족 (체험 모드)',
         guardianId: 'user_demo_guardian',
         createdAt: nowIso,
       },

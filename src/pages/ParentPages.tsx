@@ -15,9 +15,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { GRADES } from '../data/catalogs';
+import { CATEGORY_META, GRADES } from '../data/catalogs';
 import { DAY_LABELS, DAY_ORDER } from '../lib/dateKst';
-import { callGeminiApi } from '../lib/geminiClient';
+import { callGeminiApi, getAiErrorLabel, type AiErrorCode } from '../lib/geminiClient';
 import { getAttachmentsByIds, type StoredAttachmentBlob } from '../lib/indexedDb';
 import type { DayOfWeek, MissionCategory } from '../types/growth';
 
@@ -91,7 +91,7 @@ export const ParentDashboardPage: React.FC = () => {
           <h1 className="text-2xl font-bold text-[#1E293B] mt-0.5">학부모 관리 화면</h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {state.mode === 'demo'
-              ? '공모전 체험 모드에서는 심사위원의 편의를 위해 학부모 화면을 자유롭게 체험할 수 있습니다.'
+              ? '체험 모드에서는 사용자가 학부모 관리 화면을 자유롭게 체험할 수 있습니다.'
               : '실제 가족 모드에서는 Firestore 보안 규칙으로 보호자 권한을 검증합니다.'}
           </p>
         </div>
@@ -521,11 +521,23 @@ interface CoachingResult {
 export const ParentCoachingPage: React.FC = () => {
   const { state, activeChild, addMultipleMissionTemplates } = useApp();
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [report, setReport] = useState<CoachingResult | null>(null);
+  const [showBasicSummary, setShowBasicSummary] = useState(false);
   const [applied, setApplied] = useState(false);
 
   const childLogs = state.activity_logs.filter((l) => l.childId === activeChild.id);
+  const childWritings = state.writing_records.filter((w) => w.childId === activeChild.id);
+  const childPractices = state.practice_records.filter((p) => p.childId === activeChild.id);
+  const totalMinutes = childLogs.reduce((s, l) => s + (l.minutes || 0), 0);
+  const categoryCounts = childLogs.reduce<Record<string, number>>((acc, l) => {
+    acc[l.category] = (acc[l.category] ?? 0) + 1;
+    return acc;
+  }, {});
+  const topCategoryEntry = Object.entries(categoryCounts).sort((a, b) => b[1] - a[1])[0];
+  const topCategoryLabel = topCategoryEntry
+    ? CATEGORY_META[topCategoryEntry[0] as MissionCategory]?.label ?? topCategoryEntry[0]
+    : null;
 
   const handleAnalyze = async () => {
     setLoading(true);
@@ -549,14 +561,18 @@ export const ParentCoachingPage: React.FC = () => {
         title: l.title,
         minutes: l.minutes,
       })),
-      writingCount: state.writing_records.filter((w) => w.childId === activeChild.id).length,
-      practiceCount: state.practice_records.filter((p) => p.childId === activeChild.id).length,
+      writingCount: childWritings.length,
+      practiceCount: childPractices.length,
     });
 
     if (res.ok && res.data) {
       setReport(res.data);
     } else {
-      setError(res.error || 'AI 학부모 코칭 분석을 불러오지 못했습니다.');
+      setError({
+        code: res.code,
+        message: res.error || 'AI 학부모 코칭 분석을 불러오지 못했습니다. 실제 기록 기본 요약은 바로 확인하실 수 있습니다.',
+      });
+      setShowBasicSummary(true);
     }
     setLoading(false);
   };
@@ -597,25 +613,81 @@ export const ParentCoachingPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleAnalyze}
-          disabled={loading}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#8B5CF6] text-white text-sm font-bold hover:bg-violet-600 disabled:opacity-50 min-h-[44px] whitespace-nowrap"
-        >
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-          실제 기록으로 AI 코칭 받기
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setShowBasicSummary((v) => !v)}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 min-h-[44px] whitespace-nowrap"
+          >
+            {showBasicSummary ? '기본 요약 닫기' : '실제 기록 기본 요약 보기'}
+          </button>
+          <button
+            type="button"
+            onClick={handleAnalyze}
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#8B5CF6] text-white text-sm font-bold hover:bg-violet-600 disabled:opacity-50 min-h-[44px] whitespace-nowrap"
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+            실제 기록으로 AI 코칭 받기
+          </button>
+        </div>
       </div>
 
       {error && (
         <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
+          <div className="space-y-0.5">
+            <p className="font-bold">AI 기능 안내 · {getAiErrorLabel(error.code)}</p>
+            <p>{error.message}</p>
+          </div>
         </div>
       )}
 
-      {!report && !loading && (
+      {showBasicSummary && (
+        <section className="rounded-3xl bg-white border border-emerald-200 p-6 space-y-4">
+          <div>
+            <p className="text-[11px] font-semibold text-emerald-700">실제 기록 기반 기본 요약 (프로그램 계산 · AI 생성 아님)</p>
+            <h2 className="text-base font-bold text-[#1E293B] mt-0.5">'{activeChild.nickname}' 누적 성장 기록 현황</h2>
+          </div>
+
+          {childLogs.length === 0 ? (
+            <p className="text-xs text-slate-600">
+              아직 저장된 활동 기록이 없습니다. 오늘의 미션이나 기본 학습 연구소 활동을 완료하면 실제 기록을 바탕으로 현황이 집계됩니다.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 p-3.5">
+                <p className="text-slate-500">누적 완료 활동</p>
+                <p className="text-lg font-bold font-num text-[#1E293B] mt-1">{childLogs.length}건</p>
+              </div>
+              <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 p-3.5">
+                <p className="text-slate-500">총 활동 시간</p>
+                <p className="text-lg font-bold font-num text-[#1E293B] mt-1">{totalMinutes}분</p>
+              </div>
+              <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 p-3.5">
+                <p className="text-slate-500">가장 많이 실천한 분야</p>
+                <p className="text-sm font-bold text-[#5B21B6] mt-1">
+                  {topCategoryLabel} ({topCategoryEntry?.[1]}회)
+                </p>
+              </div>
+              <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 p-3.5">
+                <p className="text-slate-500">글쓰기 · 예체능 기록</p>
+                <p className="text-sm font-bold font-num text-[#1E293B] mt-1">
+                  글 {childWritings.length}편 · 연습 {childPractices.length}회
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4 text-xs text-emerald-950 space-y-1">
+            <p className="font-bold">학부모 대화 참고 질문 (기본 제공)</p>
+            <p>• 오늘 실천한 활동 중에서 가장 집중이 잘 되었던 순간은 언제였어?</p>
+            <p>• 다음 주에는 어떤 미션의 시간을 조금 줄이거나 늘려 보고 싶어?</p>
+          </div>
+        </section>
+      )}
+
+      {!report && !loading && !showBasicSummary && (
         <div className="rounded-3xl bg-white border border-slate-200 p-8 text-center space-y-2">
           <Sparkles className="w-8 h-8 text-[#8B5CF6] mx-auto" />
           <p className="text-base font-bold text-[#1E293B]">'{activeChild.nickname}'의 실제 성장 기록을 분석할 준비가 되었습니다</p>

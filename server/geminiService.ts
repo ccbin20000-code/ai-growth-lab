@@ -1,3 +1,5 @@
+import crypto from 'crypto';
+import fs from 'fs';
 import { GoogleGenAI, Type } from '@google/genai';
 
 export const SSUKSUK_SYSTEM_PROMPT = `당신은 어린이의 성장을 돕는 AI 교육 도우미 '쑥쑥이'입니다.
@@ -33,40 +35,221 @@ export type GeminiAction =
   | 'dream_lab'
   | 'parent_coaching';
 
+export type AiErrorCode =
+  | 'AI_NOT_CONFIGURED'
+  | 'API_KEY_INVALID'
+  | 'MODEL_UNSUPPORTED'
+  | 'QUOTA_EXCEEDED'
+  | 'SERVER_CONNECTION_ERROR'
+  | 'RESPONSE_FAILED'
+  | 'TERMS_RESTRICTED'
+  | 'RATE_LIMITED'
+  | 'INVALID_REQUEST'
+  | 'PAYLOAD_TOO_LARGE'
+  | 'UNKNOWN_ACTION';
+
+export type AiHealthCode = 'READY' | 'AI_NOT_CONFIGURED' | 'TERMS_RESTRICTED' | 'MODEL_UNSUPPORTED';
+
 export interface GeminiRequestBody {
   action: GeminiAction;
   sessionId?: string;
+  rateToken?: string;
   payload: Record<string, unknown>;
+}
+
+export interface GeminiRequestMeta {
+  clientIp?: string;
 }
 
 export interface GeminiResponseResult {
   ok: boolean;
   status: number;
-  code?: string;
+  code?: AiErrorCode;
   model?: string;
+  rateToken?: string;
   data?: unknown;
   text?: string;
   error?: string;
 }
 
-// Per-session and global sliding-window rate limiter (in-memory guard for dev & serverless warm instances)
-const SESSION_LIMIT_PER_MIN = 15;
-const GLOBAL_LIMIT_PER_MIN = 120;
+// Supported free-tier Gemini models (prohibited deprecated models like gemini-1.5-* and gemini-2.0-* are blocked)
+const DEFAULT_PRIMARY_MODEL = 'gemini-4-hydrogen';
+const FALLBACK_MODELS = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+const DEPRECATED_OR_UNSUPPORTED_MODEL_RE = /^(gemini-1\.0|gemini-1\.5|gemini-2\.0|gemini-pro$|models\/gemini-1|models\/gemini-2\.0)/i;
+const VALID_MODEL_FORMAT_RE = /^[a-z0-9][a-z0-9._-]{2,64}$/i;
+
+export function isSupportedModelName(model: string): boolean {
+  const cleaned = model.trim();
+  if (!VALID_MODEL_FORMAT_RE.test(cleaned)) return false;
+  if (DEPRECATED_OR_UNSUPPORTED_MODEL_RE.test(cleaned)) return false;
+  return true;
+}
+
+/**
+ * Gemini API Additional Terms of Service (Age Requirements) prohibit using self-serve
+ * Gemini Developer API keys in websites/apps directed toward or likely to be accessed by users under 18.
+ * Because this service targets elementary students, live Gemini API calls are disabled by default
+ * unless explicitly operated under a verified adult-only / enterprise education agreement.
+ */
+export function isTermsRestrictedForChildService(): boolean {
+  return process.env.ALLOW_VERIFIED_ENTERPRISE_AI !== 'true';
+}
+
+export function getGeminiStatus() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_PRIMARY_MODEL;
+
+  if (!apiKey) {
+    return {
+      configured: false,
+      available: false,
+      statusCode: 'AI_NOT_CONFIGURED' as AiHealthCode,
+      model,
+      message: '현재 AI 학습 서비스가 연결되어 있지 않습니다. 기본 학습 기능은 정상적으로 이용하실 수 있습니다.',
+    };
+  }
+
+  if (isTermsRestrictedForChildService()) {
+    return {
+      configured: true,
+      available: false,
+      statusCode: 'TERMS_RESTRICTED' as AiHealthCode,
+      model,
+      message:
+        '외부 AI 서비스의 연령 제한 이용약관(만 18세 미만 대상 서비스 제한)에 따라 아동 대상 서비스에서는 실시간 외부 AI 호출이 제한되어 있습니다. 기본 학습 기능은 정상적으로 이용하실 수 있습니다.',
+    };
+  }
+
+  if (!isSupportedModelName(model)) {
+    return {
+      configured: true,
+      available: false,
+      statusCode: 'MODEL_UNSUPPORTED' as AiHealthCode,
+      model,
+      message: '현재 설정된 AI 모델이 지원되지 않습니다. 관리자에게 문의해 주세요. 기본 학습 기능은 정상적으로 이용하실 수 있습니다.',
+    };
+  }
+
+  return {
+    configured: true,
+    available: true,
+    statusCode: 'READY' as AiHealthCode,
+    model,
+    message: 'AI 학습 서비스가 정상 연결되어 있습니다.',
+  };
+}
+
+// Dual-layer serverless-resilient rate limiter:
+// 1) Signed stateless HMAC-SHA256 sliding-window token (survives Netlify cold starts / multiple instances)
+// 2) Best-effort /tmp persistent store + in-memory global cap + duplicate request guard
+const SESSION_LIMIT_PER_MIN = 12;
+const SESSION_LIMIT_PER_DAY = 120;
+const GLOBAL_LIMIT_PER_MIN = 100;
 const MAX_PAYLOAD_CHARS = 12000;
 const DUPLICATE_COOLDOWN_MS = 1800;
+const TMP_RL_PATH = '/tmp/ai-growth-lab-rl-v2.json';
+
+interface PersistedRlState {
+  globalHits: number[];
+  sessionHits: Record<string, number[]>;
+}
 
 const sessionHits = new Map<string, number[]>();
 const recentHashes = new Map<string, number>();
 let globalHits: number[] = [];
 
-function checkRateLimit(sessionId: string, fingerprint: string): string | null {
+function getSigningSecret(): string {
+  const seed = process.env.GEMINI_API_KEY || process.env.RATE_LIMIT_SECRET || 'ai-growth-lab-default-rl-key';
+  return crypto.createHash('sha256').update(`rl_v2:${seed}`).digest('hex');
+}
+
+interface SignedRatePayload {
+  m: number[]; // timestamps within last 60s
+  d: number; // count for current UTC day
+  day: string;
+}
+
+function decodeRateToken(token: string | undefined): SignedRatePayload | null {
+  if (!token || !token.includes('.')) return null;
+  const [b64, sig] = token.split('.');
+  if (!b64 || !sig) return null;
+  const expected = crypto.createHmac('sha256', getSigningSecret()).update(b64).digest('base64url');
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as SignedRatePayload;
+    if (!Array.isArray(parsed.m) || typeof parsed.d !== 'number' || typeof parsed.day !== 'string') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function encodeRateToken(payload: SignedRatePayload): string {
+  const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getSigningSecret()).update(b64).digest('base64url');
+  return `${b64}.${sig}`;
+}
+
+function loadTmpState(): void {
+  try {
+    if (!fs.existsSync(TMP_RL_PATH)) return;
+    const raw = fs.readFileSync(TMP_RL_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as PersistedRlState;
+    const cutoff = Date.now() - 60_000;
+    if (Array.isArray(parsed.globalHits)) {
+      const merged = new Set([...globalHits, ...parsed.globalHits].filter((t) => t > cutoff));
+      globalHits = Array.from(merged);
+    }
+    if (parsed.sessionHits && typeof parsed.sessionHits === 'object') {
+      for (const [k, arr] of Object.entries(parsed.sessionHits)) {
+        if (!Array.isArray(arr)) continue;
+        const merged = new Set([...(sessionHits.get(k) ?? []), ...arr].filter((t) => t > cutoff));
+        if (merged.size > 0) sessionHits.set(k, Array.from(merged));
+      }
+    }
+  } catch {
+    // Ignore /tmp read errors in read-only runtimes
+  }
+}
+
+function saveTmpState(): void {
+  try {
+    const cutoff = Date.now() - 60_000;
+    const compactSessions: Record<string, number[]> = {};
+    for (const [k, arr] of sessionHits.entries()) {
+      const fresh = arr.filter((t) => t > cutoff);
+      if (fresh.length > 0) compactSessions[k] = fresh;
+    }
+    const payload: PersistedRlState = {
+      globalHits: globalHits.filter((t) => t > cutoff),
+      sessionHits: compactSessions,
+    };
+    fs.writeFileSync(TMP_RL_PATH, JSON.stringify(payload), 'utf8');
+  } catch {
+    // Ignore /tmp write errors
+  }
+}
+
+function checkRateLimit(
+  sessionKey: string,
+  fingerprint: string,
+  incomingToken?: string
+): { error: string | null; nextToken: string } {
   const now = Date.now();
   const windowStart = now - 60_000;
+  const todayUtc = new Date(now).toISOString().slice(0, 10);
+
+  loadTmpState();
 
   // Duplicate rapid request guard
   const lastSame = recentHashes.get(fingerprint);
   if (lastSame && now - lastSame < DUPLICATE_COOLDOWN_MS) {
-    return '같은 요청이 너무 빠르게 반복되었습니다. 잠시 후 다시 시도해 주세요.';
+    return {
+      error: '같은 요청이 너무 빠르게 반복되었습니다. 잠시 후 다시 시도해 주세요.',
+      nextToken: incomingToken || '',
+    };
   }
   recentHashes.set(fingerprint, now);
   if (recentHashes.size > 400) {
@@ -75,32 +258,80 @@ function checkRateLimit(sessionId: string, fingerprint: string): string | null {
     }
   }
 
-  globalHits = globalHits.filter((t) => t > windowStart);
-  if (globalHits.length >= GLOBAL_LIMIT_PER_MIN) {
-    return '현재 서비스 전체 AI 요청이 많아 잠시 대기 중입니다. 1분 후 다시 시도해 주세요.';
+  // Signed token check (persists across serverless cold starts)
+  const tokenData = decodeRateToken(incomingToken);
+  const tokenMinHits = (tokenData?.m ?? []).filter((t) => t > windowStart);
+  const tokenDayCount = tokenData && tokenData.day === todayUtc ? tokenData.d : 0;
+
+  if (tokenMinHits.length >= SESSION_LIMIT_PER_MIN) {
+    return {
+      error: '안전한 이용을 위해 분당 AI 요청 횟수를 제한하고 있습니다. 1분 후 다시 시도해 주세요.',
+      nextToken: encodeRateToken({ m: tokenMinHits, d: tokenDayCount, day: todayUtc }),
+    };
   }
 
-  const hits = (sessionHits.get(sessionId) ?? []).filter((t) => t > windowStart);
+  if (tokenDayCount >= SESSION_LIMIT_PER_DAY) {
+    return {
+      error: '오늘의 무료 AI 이용 한도에 도달했습니다. 내일 다시 이용하시거나 기본 학습 기능을 이용해 주세요.',
+      nextToken: encodeRateToken({ m: tokenMinHits, d: tokenDayCount, day: todayUtc }),
+    };
+  }
+
+  globalHits = globalHits.filter((t) => t > windowStart);
+  if (globalHits.length >= GLOBAL_LIMIT_PER_MIN) {
+    return {
+      error: '현재 전체 이용 요청이 많아 잠시 대기 중입니다. 1분 후 다시 시도해 주세요.',
+      nextToken: encodeRateToken({ m: tokenMinHits, d: tokenDayCount, day: todayUtc }),
+    };
+  }
+
+  const hits = (sessionHits.get(sessionKey) ?? []).filter((t) => t > windowStart);
   if (hits.length >= SESSION_LIMIT_PER_MIN) {
-    return '안전한 이용을 위해 분당 AI 요청 횟수를 제한하고 있습니다. 잠시 후 다시 시도해 주세요.';
+    return {
+      error: '안전한 이용을 위해 분당 AI 요청 횟수를 제한하고 있습니다. 잠시 후 다시 시도해 주세요.',
+      nextToken: encodeRateToken({ m: tokenMinHits, d: tokenDayCount, day: todayUtc }),
+    };
   }
 
   hits.push(now);
-  sessionHits.set(sessionId, hits);
+  sessionHits.set(sessionKey, hits);
   globalHits.push(now);
-  return null;
+  saveTmpState();
+
+  const updatedToken = encodeRateToken({
+    m: [...tokenMinHits, now].slice(-SESSION_LIMIT_PER_MIN),
+    d: tokenDayCount + 1,
+    day: todayUtc,
+  });
+
+  return { error: null, nextToken: updatedToken };
 }
 
-const DEFAULT_PRIMARY_MODEL = 'gemini-4-hydrogen';
-const FALLBACK_MODELS = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+// Child PII scrubbing before any external AI transmission
+const FORBIDDEN_PII_KEYS = new Set(['email', 'phone', 'mobile', 'address', 'homeAddress', 'school', 'schoolName', 'realName', 'birthDate', 'ssn']);
 
-export function getGeminiStatus() {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_PRIMARY_MODEL;
-  return {
-    configured: Boolean(apiKey),
-    model,
-  };
+function scrubPiiString(val: string): string {
+  return val
+    .replace(/\b01[016789][-\s]?\d{3,4}[-\s]?\d{4}\b/g, '[연락처 비공개]')
+    .replace(/\b0\d{1,2}[-\s]?\d{3,4}[-\s]?\d{4}\b/g, '[전화번호 비공개]')
+    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[이메일 비공개]')
+    .replace(/\b\d{6}[-\s]?[1-4]\d{6}\b/g, '[식별번호 비공개]')
+    .replace(/[가-힣]{2,10}(초등학교|중학교|고등학교)/g, '[학교명 비공개]');
+}
+
+function sanitizePayload(value: unknown, depth = 0): unknown {
+  if (depth > 5) return undefined;
+  if (typeof value === 'string') return scrubPiiString(value);
+  if (Array.isArray(value)) return value.slice(0, 50).map((item) => sanitizePayload(item, depth + 1));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_PII_KEYS.has(k)) continue;
+      out[k] = sanitizePayload(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
 }
 
 function createClient(): GoogleGenAI | null {
@@ -124,7 +355,6 @@ function isTransientError(err: unknown): boolean {
     status === 500 ||
     status === 502 ||
     status === 504 ||
-    status === 429 ||
     /503|UNAVAILABLE|high demand|overloaded|INTERNAL|DEADLINE_EXCEEDED|ETIMEDOUT|ECONNRESET|fetch failed/i.test(message)
   );
 }
@@ -180,7 +410,10 @@ function safeJsonParse(raw: string | undefined): unknown {
   }
 }
 
-export async function handleGeminiRequest(body: GeminiRequestBody): Promise<GeminiResponseResult> {
+export async function handleGeminiRequest(
+  body: GeminiRequestBody,
+  meta?: GeminiRequestMeta
+): Promise<GeminiResponseResult> {
   if (!body || typeof body !== 'object' || !body.action) {
     return { ok: false, status: 400, code: 'INVALID_REQUEST', error: '올바른 요청 형식이 아닙니다.' };
   }
@@ -191,31 +424,71 @@ export async function handleGeminiRequest(body: GeminiRequestBody): Promise<Gemi
       ok: false,
       status: 400,
       code: 'PAYLOAD_TOO_LARGE',
-      error: '요청 길이가 너무 깁니다. 내용을 조금 줄여서 다시 시도해 주세요.',
+      error: '입력 내용이 너무 깁니다. 내용을 조금 줄여서 다시 시도해 주세요.',
     };
   }
 
+  // 1) Check API availability & Gemini API Terms-of-Service compliance BEFORE consuming rate quota
+  const status = getGeminiStatus();
+  if (!status.configured) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'AI_NOT_CONFIGURED',
+      error: status.message,
+    };
+  }
+
+  if (status.statusCode === 'TERMS_RESTRICTED') {
+    return {
+      ok: false,
+      status: 451,
+      code: 'TERMS_RESTRICTED',
+      error: status.message,
+    };
+  }
+
+  if (status.statusCode === 'MODEL_UNSUPPORTED') {
+    return {
+      ok: false,
+      status: 400,
+      code: 'MODEL_UNSUPPORTED',
+      error: status.message,
+    };
+  }
+
+  // 2) Enforce serverless-resilient rate limiting & duplicate call prevention
   const sessionId = String(body.sessionId || 'anon').slice(0, 64);
-  const fingerprint = `${sessionId}:${body.action}:${serialized.slice(0, 180)}`;
-  const rateError = checkRateLimit(sessionId, fingerprint);
-  if (rateError) {
-    return { ok: false, status: 429, code: 'RATE_LIMITED', error: rateError };
+  const ipHash = meta?.clientIp
+    ? crypto.createHash('sha256').update(meta.clientIp).digest('hex').slice(0, 12)
+    : 'local';
+  const sessionKey = `${ipHash}:${sessionId}`;
+  const fingerprint = `${sessionKey}:${body.action}:${serialized.slice(0, 180)}`;
+  const rateCheck = checkRateLimit(sessionKey, fingerprint, body.rateToken);
+  if (rateCheck.error) {
+    return {
+      ok: false,
+      status: 429,
+      code: 'QUOTA_EXCEEDED',
+      rateToken: rateCheck.nextToken || undefined,
+      error: rateCheck.error,
+    };
   }
 
   const ai = createClient();
-  const model = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
+  const model = status.model;
   if (!ai) {
     return {
       ok: false,
       status: 503,
       code: 'AI_NOT_CONFIGURED',
-      model,
-      error:
-        'Gemini API가 현재 서버 환경변수(GEMINI_API_KEY)에 연결되어 있지 않습니다. 미션 설정, 완료 체크, 포인트 적립, 소원 상점, 성장 리포트 등 핵심 기능은 정상적으로 이용하실 수 있습니다.',
+      error: '현재 AI 학습 서비스가 연결되어 있지 않습니다. 기본 학습 기능은 정상적으로 이용하실 수 있습니다.',
     };
   }
 
-  const p = (body.payload ?? {}) as Record<string, unknown>;
+  // 3) Scrub any accidental child PII from payload before building prompts
+  const p = (sanitizePayload(body.payload ?? {}) ?? {}) as Record<string, unknown>;
+  const rateToken = rateCheck.nextToken || undefined;
 
   try {
     switch (body.action) {
@@ -247,7 +520,7 @@ ${message}
           contents: prompt,
           config: { systemInstruction: SSUKSUK_SYSTEM_PROMPT },
         });
-        return { ok: true, status: 200, model: usedModel, text: res.text ?? '답변을 생성하지 못했습니다.' };
+        return { ok: true, status: 200, model: usedModel, rateToken, text: res.text ?? '답변을 생성하지 못했습니다.' };
       }
 
       case 'onboarding_plan': {
@@ -297,9 +570,9 @@ ${message}
         });
         const parsed = safeJsonParse(res.text);
         if (!parsed) {
-          return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: 'AI 응답 형식을 해석하지 못했습니다. 다시 시도해 주세요.' };
+          return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: 'AI 응답 형식을 해석하지 못했습니다. 다시 시도해 주세요.' };
         }
-        return { ok: true, status: 200, model: usedModel, data: parsed };
+        return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
       }
 
       case 'weekly_missions': {
@@ -345,9 +618,9 @@ ${message}
         });
         const parsed = safeJsonParse(res.text);
         if (!parsed) {
-          return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: 'AI 미션 추천 형식을 해석하지 못했습니다.' };
+          return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: 'AI 미션 추천 형식을 해석하지 못했습니다.' };
         }
-        return { ok: true, status: 200, model: usedModel, data: parsed };
+        return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
       }
 
       case 'korean_lab': {
@@ -384,8 +657,8 @@ ${message}
           },
         });
         const parsed = safeJsonParse(res.text);
-        if (!parsed) return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: '국어 문제 생성 응답을 해석하지 못했습니다.' };
-        return { ok: true, status: 200, model: usedModel, data: parsed };
+        if (!parsed) return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: '국어 문제 생성 응답을 해석하지 못했습니다.' };
+        return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
       }
 
       case 'english_lab': {
@@ -423,8 +696,8 @@ ${message}
           },
         });
         const parsed = safeJsonParse(res.text);
-        if (!parsed) return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: '영어 학습 생성 응답을 해석하지 못했습니다.' };
-        return { ok: true, status: 200, model: usedModel, data: parsed };
+        if (!parsed) return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: '영어 학습 생성 응답을 해석하지 못했습니다.' };
+        return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
       }
 
       case 'math_lab': {
@@ -451,8 +724,8 @@ ${message}
             },
           });
           const parsed = safeJsonParse(res.text);
-          if (!parsed) return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: '수학 힌트 응답을 해석하지 못했습니다.' };
-          return { ok: true, status: 200, model: usedModel, data: parsed };
+          if (!parsed) return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: '수학 힌트 응답을 해석하지 못했습니다.' };
+          return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
         } else {
           const prompt = `아이(${p.grade}, 장래 희망: ${p.dream})의 수준에 맞는 사고력/개념/유사 수학 문제 1개를 생성하세요.
 유형: ${p.topic || '사고력 수학'}
@@ -477,8 +750,8 @@ ${message}
             },
           });
           const parsed = safeJsonParse(res.text);
-          if (!parsed) return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: '수학 문제 생성 응답을 해석하지 못했습니다.' };
-          return { ok: true, status: 200, model: usedModel, data: parsed };
+          if (!parsed) return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: '수학 문제 생성 응답을 해석하지 못했습니다.' };
+          return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
         }
       }
 
@@ -507,8 +780,8 @@ ${message}
           },
         });
         const parsed = safeJsonParse(res.text);
-        if (!parsed) return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: '예체능 연습계획을 해석하지 못했습니다.' };
-        return { ok: true, status: 200, model: usedModel, data: parsed };
+        if (!parsed) return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: '예체능 연습계획을 해석하지 못했습니다.' };
+        return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
       }
 
       case 'writing_lab': {
@@ -541,8 +814,8 @@ ${message}
           },
         });
         const parsed = safeJsonParse(res.text);
-        if (!parsed) return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: '글쓰기 피드백을 해석하지 못했습니다.' };
-        return { ok: true, status: 200, model: usedModel, data: parsed };
+        if (!parsed) return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: '글쓰기 피드백을 해석하지 못했습니다.' };
+        return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
       }
 
       case 'thinking_lab': {
@@ -568,8 +841,8 @@ ${message}
           },
         });
         const parsed = safeJsonParse(res.text);
-        if (!parsed) return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: '생각 연구소 피드백을 해석하지 못했습니다.' };
-        return { ok: true, status: 200, model: usedModel, data: parsed };
+        if (!parsed) return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: '생각 연구소 피드백을 해석하지 못했습니다.' };
+        return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
       }
 
       case 'speaking_lab': {
@@ -596,8 +869,8 @@ ${message}
           },
         });
         const parsed = safeJsonParse(res.text);
-        if (!parsed) return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: '발표 피드백을 해석하지 못했습니다.' };
-        return { ok: true, status: 200, model: usedModel, data: parsed };
+        if (!parsed) return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: '발표 피드백을 해석하지 못했습니다.' };
+        return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
       }
 
       case 'mind_lab': {
@@ -628,8 +901,8 @@ ${message}
           },
         });
         const parsed = safeJsonParse(res.text);
-        if (!parsed) return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: '마음 피드백을 해석하지 못했습니다.' };
-        return { ok: true, status: 200, model: usedModel, data: parsed };
+        if (!parsed) return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: '마음 피드백을 해석하지 못했습니다.' };
+        return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
       }
 
       case 'dream_lab': {
@@ -657,8 +930,8 @@ ${message}
           },
         });
         const parsed = safeJsonParse(res.text);
-        if (!parsed) return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: '꿈 연계 계획을 해석하지 못했습니다.' };
-        return { ok: true, status: 200, model: usedModel, data: parsed };
+        if (!parsed) return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: '꿈 연계 계획을 해석하지 못했습니다.' };
+        return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
       }
 
       case 'parent_coaching': {
@@ -707,47 +980,78 @@ ${message}
           },
         });
         const parsed = safeJsonParse(res.text);
-        if (!parsed) return { ok: false, status: 502, code: 'INVALID_AI_JSON', error: '학부모 코칭 리포트를 해석하지 못했습니다.' };
-        return { ok: true, status: 200, model: usedModel, data: parsed };
+        if (!parsed) return { ok: false, status: 502, code: 'RESPONSE_FAILED', error: '학부모 코칭 리포트를 해석하지 못했습니다.' };
+        return { ok: true, status: 200, model: usedModel, rateToken, data: parsed };
       }
 
       default:
         return { ok: false, status: 400, code: 'UNKNOWN_ACTION', error: '지원하지 않는 AI 요청 유형입니다.' };
     }
   } catch (err: unknown) {
-    // Allow immediate user retry when an upstream Gemini error occurs
+    // Allow immediate user retry when an upstream error occurs
     recentHashes.delete(fingerprint);
 
     const message = err instanceof Error ? err.message : String(err);
-    if (/503|UNAVAILABLE|high demand|overloaded|DEADLINE_EXCEEDED/i.test(message)) {
+    const statusNum = (err as { status?: number })?.status;
+
+    if (
+      statusNum === 404 ||
+      /404|NOT_FOUND|is not found for API version|not supported for generateContent|unsupported model/i.test(message)
+    ) {
       return {
         ok: false,
-        status: 503,
-        code: 'MODEL_OVERLOADED',
-        error: '현재 Gemini AI 서버에 일시적으로 요청이 몰려 응답이 지연되고 있습니다. 자동 재시도 및 대체 모델 전환을 시도했으나 혼잡이 지속 중입니다. 5~10초 후 다시 눌러 주세요.',
+        status: 400,
+        code: 'MODEL_UNSUPPORTED',
+        rateToken,
+        error: '현재 설정된 AI 모델이 지원되지 않습니다. 관리자에게 문의해 주세요. 기본 학습 기능은 정상적으로 이용하실 수 있습니다.',
       };
     }
-    if (message.includes('429') || message.includes('RESOURCE_EXHAUSTED')) {
-      return {
-        ok: false,
-        status: 429,
-        code: 'QUOTA_EXCEEDED',
-        error: 'Gemini API 호출 한도를 초과했습니다. 잠시 후 다시 시도하거나 API 키 할당량을 확인해 주세요.',
-      };
-    }
-    if (message.includes('403') || message.includes('401') || message.includes('API_KEY_INVALID') || message.includes('API key not valid')) {
+
+    if (
+      statusNum === 401 ||
+      statusNum === 403 ||
+      /403|401|API_KEY_INVALID|API key not valid|PERMISSION_DENIED|UNAUTHENTICATED/i.test(message)
+    ) {
       return {
         ok: false,
         status: 403,
         code: 'API_KEY_INVALID',
-        error: 'Gemini API 키 인증에 실패했습니다. Settings > Secrets 또는 환경변수 GEMINI_API_KEY를 확인해 주세요.',
+        rateToken,
+        error: 'AI 서비스 인증에 문제가 발생했습니다. 관리자에게 문의해 주세요. 기본 학습 기능은 정상적으로 이용하실 수 있습니다.',
       };
     }
+
+    if (statusNum === 429 || /429|RESOURCE_EXHAUSTED|quota/i.test(message)) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'QUOTA_EXCEEDED',
+        rateToken,
+        error: '현재 무료 AI 이용 한도를 초과했습니다. 잠시 후 다시 시도하거나 기본 학습 기능을 이용해 주세요.',
+      };
+    }
+
+    if (
+      statusNum === 503 ||
+      statusNum === 502 ||
+      statusNum === 504 ||
+      /503|UNAVAILABLE|high demand|overloaded|DEADLINE_EXCEEDED|ETIMEDOUT|ECONNRESET|fetch failed|ENOTFOUND/i.test(message)
+    ) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'SERVER_CONNECTION_ERROR',
+        rateToken,
+        error: 'AI 서버와의 연결이 일시적으로 원활하지 않습니다. 잠시 후 다시 시도하거나 기본 학습 기능을 이용해 주세요.',
+      };
+    }
+
     return {
       ok: false,
       status: 500,
-      code: 'GEMINI_ERROR',
-      error: 'AI 응답 생성 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
+      code: 'RESPONSE_FAILED',
+      rateToken,
+      error: 'AI 학습 응답을 생성하지 못했습니다. 잠시 후 다시 시도하거나 기본 학습 기능을 이용해 주세요.',
     };
   }
 }

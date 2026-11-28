@@ -4,8 +4,9 @@ import { AlertTriangle, Check, CheckCircle2, Clock, Loader2, Music, Plus, Shield
 import { PhotoAttachmentField } from '../../components/PhotoAttachmentField';
 import { useApp } from '../../context/AppContext';
 import { ARTS_CHECKLISTS } from '../../data/catalogs';
+import { getBasicPracticeRoutine } from '../../data/basicLearningBank';
 import { addDays } from '../../lib/dateKst';
-import { callGeminiApi } from '../../lib/geminiClient';
+import { callGeminiApi, getAiErrorLabel } from '../../lib/geminiClient';
 
 interface AiPracticePlan {
   goalTitle: string;
@@ -35,10 +36,11 @@ export const PracticeLabPage: React.FC = () => {
   const [selfRating, setSelfRating] = useState(4);
   const [attachmentIds, setAttachmentIds] = useState<string[]>([]);
 
-  // AI Plan
+  // AI / Basic Plan
   const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<{ code?: string; message: string } | null>(null);
   const [aiPlan, setAiPlan] = useState<AiPracticePlan | null>(null);
+  const [planSource, setPlanSource] = useState<'basic' | 'ai'>('basic');
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   const currentArt = disciplines.find((d) => d.name === selectedName);
@@ -88,6 +90,12 @@ export const PracticeLabPage: React.FC = () => {
     setCustomItem('');
   };
 
+  const handleShowBasicRoutine = () => {
+    setAiError(null);
+    setAiPlan(getBasicPracticeRoutine(selectedName, actualMinutes));
+    setPlanSource('basic');
+  };
+
   const handleRequestAiPlan = async () => {
     setAiLoading(true);
     setAiError(null);
@@ -100,8 +108,12 @@ export const PracticeLabPage: React.FC = () => {
     });
     if (res.ok && res.data) {
       setAiPlan(res.data);
+      setPlanSource('ai');
     } else {
-      setAiError(res.error || 'AI 연습 계획을 불러오지 못했습니다.');
+      setAiError({
+        code: res.code,
+        message: res.error || '현재 AI 학습 서비스가 연결되어 있지 않습니다. 기본 학습 기능은 정상적으로 이용하실 수 있습니다.',
+      });
     }
     setAiLoading(false);
   };
@@ -149,7 +161,7 @@ export const PracticeLabPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => {
@@ -159,6 +171,13 @@ export const PracticeLabPage: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 min-h-[42px]"
           >
             <Clock className="w-4 h-4 text-[#F472B6]" /> 연습 타이머
+          </button>
+          <button
+            type="button"
+            onClick={handleShowBasicRoutine}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#1E293B] text-white text-xs font-bold hover:bg-slate-800 min-h-[42px]"
+          >
+            기본 연습 루틴
           </button>
           <button
             type="button"
@@ -220,15 +239,32 @@ export const PracticeLabPage: React.FC = () => {
       </div>
 
       {aiError && (
-        <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{aiError}</span>
+        <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-amber-800">{getAiErrorLabel(aiError.code)}</p>
+              <p className="mt-0.5">{aiError.message}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleShowBasicRoutine}
+            className="px-3 py-1.5 rounded-xl bg-[#1E293B] text-white font-bold text-xs shrink-0"
+          >
+            기본 연습 루틴 보기
+          </button>
         </div>
       )}
 
       {aiPlan && (
         <div className="rounded-3xl bg-pink-50/60 border border-pink-200 p-5 space-y-2.5 text-sm">
-          <p className="font-bold text-pink-900">{aiPlan.goalTitle}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-bold text-pink-900">{aiPlan.goalTitle}</p>
+            <span className="text-[11px] font-semibold text-slate-600 bg-white border border-pink-200 px-2.5 py-0.5 rounded-lg">
+              {planSource === 'ai' ? 'AI 추천 계획' : '기본 연습 가이드 (프로그램 제공 · AI 생성 아님)'}
+            </span>
+          </div>
           <p className="text-xs text-slate-700"><strong>준비운동:</strong> {aiPlan.warmup}</p>
           <ol className="list-decimal list-inside space-y-1 text-xs text-slate-700">
             {aiPlan.steps.map((s, i) => (

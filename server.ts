@@ -20,13 +20,22 @@ async function startServer() {
       ok: true,
       service: 'AI GROWTH LAB',
       aiConfigured: gemini.configured,
+      aiAvailable: gemini.available,
+      statusCode: gemini.statusCode,
+      message: gemini.message,
       model: gemini.model,
       timestamp: new Date().toISOString(),
     });
   });
 
   app.post('/api/gemini', async (req, res) => {
-    const result = await handleGeminiRequest(req.body as GeminiRequestBody);
+    const forwarded = req.headers['x-forwarded-for'];
+    const clientIp = Array.isArray(forwarded)
+      ? forwarded[0]
+      : typeof forwarded === 'string'
+      ? forwarded.split(',')[0].trim()
+      : req.socket.remoteAddress;
+    const result = await handleGeminiRequest(req.body as GeminiRequestBody, { clientIp });
     res.status(result.status).json(result);
   });
 

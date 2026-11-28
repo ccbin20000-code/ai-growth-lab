@@ -85,23 +85,27 @@ export const SettingsPage: React.FC = () => {
           <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 p-4 space-y-1">
             <div className="flex items-center gap-1.5 font-bold text-[#1E293B]">
               <Sparkles className="w-4 h-4 text-[#8B5CF6]" />
-              <span>Gemini AI 서버 연결</span>
+              <span>AI 학습 서비스 상태</span>
             </div>
-            <p className={aiHealth.aiConfigured ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
-              {aiHealth.aiConfigured ? `연결됨 (${aiHealth.model})` : '미연결 (GEMINI_API_KEY 필요)'}
+            <p className={aiHealth.aiAvailable ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+              {aiHealth.aiAvailable
+                ? '연결됨 (정상 동작)'
+                : aiHealth.statusCode === 'TERMS_RESTRICTED'
+                ? '이용약관에 따른 사용 제한 (아동 보호)'
+                : '미연결 (기본 학습 기능 정상 동작)'}
             </p>
-            <p className="text-slate-500">API 키는 서버 환경변수에서만 관리되며 브라우저에 노출되지 않습니다.</p>
+            <p className="text-slate-500 leading-relaxed">{aiHealth.message}</p>
           </div>
 
           <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 p-4 space-y-1">
             <div className="flex items-center gap-1.5 font-bold text-[#1E293B]">
               {firebaseReady ? <Cloud className="w-4 h-4 text-emerald-600" /> : <CloudOff className="w-4 h-4 text-amber-600" />}
-              <span>Firebase 가족 클라우드</span>
+              <span>가족 클라우드 동기화</span>
             </div>
             <p className={firebaseReady ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
               {firebaseReady ? '연결 준비됨' : '미연결 (선택적 외부 연동)'}
             </p>
-            <p className="text-slate-500">Firebase 연결 없이도 공모전 체험 모드는 100% 정상 작동합니다.</p>
+            <p className="text-slate-500">클라우드 연결 없이도 체험 모드와 브라우저 저장 기능은 정상 작동합니다.</p>
           </div>
         </div>
       </section>
@@ -122,7 +126,7 @@ export const SettingsPage: React.FC = () => {
             type="button"
             onClick={async () => {
               await resetDemoData();
-              setNotice('공모전 체험 데이터가 초기 상태(꿈나무 · 1,250 GP · 3,850 XP)로 깔끔하게 복원되었습니다.');
+              setNotice('체험용 데이터가 초기 상태(꿈나무 · 1,250 GP · 3,850 XP)로 깔끔하게 복원되었습니다.');
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#EDE9FE] text-[#6D28D9] text-xs font-bold hover:bg-violet-200/80 min-h-[42px]"
           >
@@ -146,32 +150,32 @@ export const SettingsPage: React.FC = () => {
 };
 
 /* -------------------------------------------------------------------------- */
-/* 2. Competition Introduction Page (/about)                                  */
+/* 2. Service Introduction Page (/about)                                      */
 /* -------------------------------------------------------------------------- */
 export const AboutPage: React.FC = () => {
   const differentiators = [
     '첫째, 국어·영어·수학 교과 학습뿐 아니라 예체능(뮤지컬·보컬·댄스·연기·악기·미술·체육)과 생활습관을 한 화면에서 통합 관리합니다.',
-    '둘째, Gemini AI가 아이의 학년, 관심사, 장래 희망에 맞는 개인별 맞춤형 성장계획을 추천합니다.',
-    '셋째, 별도의 미션 설정 연구소에서 월요일부터 일요일까지 서로 다른 요일별 미션을 독립적으로 설계할 수 있습니다.',
+    '둘째, 아이의 학년, 관심사, 장래 희망에 맞는 맞춤형 성장 목표와 요일별 학습 계획을 설계할 수 있습니다.',
+    '셋째, 별도의 미션 설정 연구소에서 월요일부터 일요일까지 서로 다른 요일별 미션을 독립적으로 구성할 수 있습니다.',
     '넷째, 사진 첨부를 강제하지 않고 버튼 한 번으로 간편하게 완료 체크할 수 있으며 사진은 순수 선택 사항입니다.',
     '다섯째, GP·XP 이중 포인트와 20종 칭찬 스티커, 5단계 성장 나무를 통해 경쟁 대신 어제의 나와 비교하는 자기주도 실천을 유도합니다.',
-    '여섯째, 부모님과 약속한 실제 소원을 10단계 승인 절차로 이루는 건강한 가족 보상 시스템을 제공합니다.',
-    '일곱째, AI 꿈 연구소에서 아이의 장래 희망을 국어·영어·수학 기본 교과와 자연스럽게 연결합니다.',
-    '여덟째, 학부모는 실제 활동기록에 근거한 주간·월간 성장 리포트와 맞춤형 AI 교육 코칭을 제공받습니다.',
-    '아홉째, AI가 아이의 글이나 문제를 대신 풀어주지 않고 단계별 힌트와 질문으로 스스로 표현하도록 돕습니다.',
+    '여섯째, 부모님과 약속한 실제 소원을 승인 절차로 이루는 건강한 가족 보상 시스템을 제공합니다.',
+    '일곱째, 꿈 연구소에서 아이의 장래 희망을 국어·영어·수학 기본 교과와 자연스럽게 연결합니다.',
+    '여덟째, 학부모는 실제 활동기록에 근거한 주간·월간 성장 리포트와 실데이터 기반 성장 요약을 확인할 수 있습니다.',
+    '아홉째, 아동 보호와 외부 AI 이용약관을 준수하며, 외부 AI 연결이 제한되거나 불가능한 환경에서도 기본 학습 문제·연산·단어 퀴즈·미션 관리가 중단 없이 동작합니다.',
   ];
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       <div className="rounded-3xl bg-white border border-slate-200 shadow-sm p-6 sm:p-8 space-y-4">
-        <p className="text-xs font-bold text-[#8B5CF6]">2026년 세종사이버대학교 AI학과 공모전 출품작 · BIN.AI.STUDIO</p>
+        <p className="text-xs font-bold text-[#8B5CF6]">AI GROWTH LAB · BIN.AI.STUDIO</p>
         <h1 className="text-2xl sm:text-3xl font-bold text-[#1E293B]">AI 우리 아이 성장 연구소 (AI GROWTH LAB)</h1>
         <p className="text-base font-semibold text-[#5B21B6]">
           "공부도, 꿈도, 습관도 매일 한 뼘씩 성장합니다. 하루의 노력이 별이 되고, 모인 별이 꿈이 됩니다."
         </p>
         <div className="flex flex-wrap gap-2 pt-2">
           <Link to="/demo" className="px-5 py-2.5 rounded-xl bg-[#8B5CF6] text-white text-sm font-bold">
-            공모전 체험 바로가기
+            무료 체험하기
           </Link>
           <Link to="/mission-settings" className="px-5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700">
             미션 설정 연구소 보기
@@ -181,22 +185,22 @@ export const AboutPage: React.FC = () => {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <section className="rounded-3xl bg-white border border-slate-200 p-6 space-y-2">
-          <h2 className="text-base font-bold text-[#1E293B]">개발 목적 및 일상생활의 문제점</h2>
+          <h2 className="text-base font-bold text-[#1E293B]">서비스 목적 및 해결 과제</h2>
           <p className="text-sm text-slate-600 leading-relaxed">
             부모님은 자녀가 매일 학교 공부와 예체능 연습, 생활습관을 얼마나 꾸준히 실천했는지 한눈에 파악하기 어렵습니다. 기존 학습 앱은 교과 문제풀이에만 치우쳐 예체능과 생활습관을 함께 관리하지 못하며, 과도한 인증 절차로 아이와 부모 모두 지치기 쉽습니다.
           </p>
         </section>
 
         <section className="rounded-3xl bg-white border border-slate-200 p-6 space-y-2">
-          <h2 className="text-base font-bold text-[#1E293B]">AI를 활용한 해결 방법 & 적용 기술</h2>
+          <h2 className="text-base font-bold text-[#1E293B]">아동 안전 중심 기술 및 대체 AI 안내</h2>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Google Gemini API를 서버 측(Express / Netlify Functions)에서 안전하게 연동하여 학년·장래 희망 맞춤 주간 미션 추천, 9개 AI 성장 연구소(국어·영어·수학·예체능·글쓰기·생각·발표·마음·꿈), 그리고 실제 기록 기반 AI 학부모 코칭을 제공합니다.
+            초등학생 대상 공개 웹서비스에서는 일반 개발자용 Gemini API(만 18세 미만 대상 서비스 제한) 호출을 비활성화하고 기본 학습 콘텐츠와 규칙 기반 도구를 제공합니다. 향후 정식 생성형 AI 확장 시 Google Cloud Vertex AI 기업·교육 계약 또는 자체 호스팅 오픈 가중치 모델(Gemma·EXAONE 등) 도입을 권장합니다.
           </p>
         </section>
       </div>
 
       <section className="rounded-3xl bg-white border border-slate-200 p-6 space-y-3">
-        <h2 className="text-lg font-bold text-[#1E293B]">핵심 9가지 차별화 요소</h2>
+        <h2 className="text-lg font-bold text-[#1E293B]">핵심 9가지 특징</h2>
         <ol className="space-y-2 text-sm text-slate-700 leading-relaxed">
           {differentiators.map((d, i) => (
             <li key={i} className="p-3 rounded-2xl bg-[#F8FAFC] border border-slate-200/70">
@@ -217,7 +221,7 @@ export const AboutPage: React.FC = () => {
         <section className="rounded-3xl bg-white border border-slate-200 p-6 space-y-2">
           <h2 className="text-base font-bold text-[#1E293B]">향후 발전 방향</h2>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Firebase 클라우드 가족 동기화 확장, 중·고등학생 진로 포트폴리오 고도화, 학교·방과후 예체능 교육기관 연계 템플릿 지원을 단계적으로 확장할 계획입니다.
+            클라우드 가족 동기화 확장, 아동 교육 약관에 적합한 엔터프라이즈·자체 호스팅 AI 엔진 연동, 중·고등학생 진로 포트폴리오 지원을 단계적으로 발전시킬 계획입니다.
           </p>
         </section>
       </div>
@@ -246,28 +250,28 @@ export const PrivacyPage: React.FC = () => {
         <div>
           <h2 className="font-bold text-[#1E293B]">1. 보호자 계정 중심 및 최소 정보 원칙</h2>
           <p className="mt-1 text-xs sm:text-sm text-slate-600">
-            실명 대신 별명 사용을 권장하며, 학교명·집 주소·연락처 등 불필요한 아동 개인정보를 수집하지 않습니다. 공모전 체험 모드의 초기 데이터는 가상의 캐릭터('꿈나무')를 사용하며 실제 아동 정보를 포함하지 않습니다.
+            실명 대신 별명 사용을 권장하며, 학교명·집 주소·연락처 등 불필요한 아동 개인정보를 수집하지 않습니다. 체험 모드의 초기 데이터는 가상의 캐릭터('꿈나무')를 사용하며 실제 아동 정보를 포함하지 않습니다.
           </p>
         </div>
 
         <div>
           <h2 className="font-bold text-[#1E293B]">2. 선택적 사진 첨부 및 위치정보(EXIF) 자동 제거</h2>
           <p className="mt-1 text-xs sm:text-sm text-slate-600">
-            사진 첨부는 절대 필수가 아닙니다. 사용자가 선택적으로 첨부한 사진은 HTML5 Canvas 재인코딩으로 GPS 위치정보 등 EXIF 메타데이터를 자동 제거한 뒤 브라우저 IndexedDB에만 저장되며, 외부 Gemini AI에 자동 전송되지 않습니다.
+            사진 첨부는 절대 필수가 아닙니다. 사용자가 선택적으로 첨부한 사진은 HTML5 Canvas 재인코딩으로 GPS 위치정보 등 EXIF 메타데이터를 자동 제거한 뒤 브라우저 IndexedDB에만 저장되며, 외부 AI 서버에 자동 전송되지 않습니다.
           </p>
         </div>
 
         <div>
           <h2 className="font-bold text-[#1E293B]">3. 비공개 감정 기록 및 비진단 원칙</h2>
           <p className="mt-1 text-xs sm:text-sm text-slate-600">
-            AI 마음 연구소의 감정 기록은 기본적으로 비공개이며 아이가 직접 공유를 선택한 경우에만 학부모 화면에 표시됩니다. 본 서비스는 의료적·심리적 진단을 제공하지 않으며, 위기 표현 감지 시 신뢰할 수 있는 보호자·선생님·청소년전화 1388의 도움을 안내합니다.
+            마음 연구소의 감정 기록은 기본적으로 비공개이며 아이가 직접 공유를 선택한 경우에만 학부모 화면에 표시됩니다. 본 서비스는 의료적·심리적 진단을 제공하지 않으며, 위기 표현 감지 시 신뢰할 수 있는 보호자·선생님·청소년전화 1388의 도움을 안내합니다.
           </p>
         </div>
 
         <div>
-          <h2 className="font-bold text-[#1E293B]">4. API 키 서버 보관 및 이용약관 준수</h2>
+          <h2 className="font-bold text-[#1E293B]">4. 외부 AI 이용약관 및 연령 제한 준수</h2>
           <p className="mt-1 text-xs sm:text-sm text-slate-600">
-            Gemini API 키는 서버 측 환경변수(GEMINI_API_KEY)에만 보관되며 브라우저에 노출되지 않습니다. 실제 서비스 운영 시 Google Gemini API의 연령 및 이용약관에 따라 보호자 감독 및 관리 하에 AI 기능을 제공합니다.
+            일반 개발자용 Gemini API 이용약관은 만 18세 미만 대상 서비스에서의 사용을 제한하고 있습니다. 이에 따라 본 서비스는 초등학생 대상 공개 환경에서 외부 개발자용 AI 호출을 기본적으로 비활성화하고, 프로그램 제공 기본 학습 콘텐츠 및 규칙 기반 분석을 명확히 구분해 제공합니다. 향후 생성형 AI 연동 시에는 아동 교육 서비스 약관에 부합하는 엔터프라이즈 계약(Google Cloud Vertex AI 등) 또는 자체 호스팅 오픈 모델을 적용해야 합니다.
           </p>
         </div>
 

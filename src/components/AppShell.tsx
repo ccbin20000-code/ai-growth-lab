@@ -94,7 +94,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         { to: '/parent/rewards', label: '보상 관리', icon: Gift },
         { to: '/parent/coaching', label: 'AI 학부모 코칭', icon: Sparkles },
         { to: '/settings', label: '환경설정', icon: Settings },
-        { to: '/about', label: '작품 소개', icon: Info },
+        { to: '/about', label: '서비스 소개', icon: Info },
         { to: '/privacy', label: '개인정보 보호 안내', icon: Shield },
       ],
     },
@@ -180,7 +180,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </nav>
 
         <div className="p-3 border-t border-slate-100 text-[11px] text-slate-400 text-center">
-          BIN.AI.STUDIO · 2026 세종사이버대 AI 공모전
+          BIN.AI.STUDIO · AI GROWTH LAB
         </div>
       </aside>
 
@@ -202,7 +202,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </Link>
             <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500 min-w-0">
               {state.mode === 'demo' && (
-                <span className="font-semibold text-[#6D28D9] whitespace-nowrap">공모전 체험 모드</span>
+                <span className="font-semibold text-[#6D28D9] whitespace-nowrap">체험 모드</span>
               )}
               {state.mode === 'demo' && <span aria-hidden="true">·</span>}
               <span className="truncate">
@@ -241,7 +241,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         {state.mode === 'demo' && (
           <div className="bg-[#EDE9FE]/70 border-b border-violet-200/70 px-4 lg:px-8 py-2 text-xs text-[#5B21B6] flex flex-wrap items-center justify-between gap-2 no-print">
             <span>
-              <strong>공모전 체험 모드</strong> · 체험용 초기 데이터(꿈나무 · 초5 · 뮤지컬 배우)로 브라우저에 저장되며 다른 기기와 자동 동기화되지 않습니다.
+              <strong>체험 모드</strong> · 체험용 초기 데이터(꿈나무 · 초5 · 뮤지컬 배우)로 브라우저에 저장되며 다른 기기와 자동 동기화되지 않습니다.
             </span>
             <Link to="/settings" className="font-semibold underline underline-offset-2 hover:text-[#4C1D95] whitespace-nowrap">
               체험 데이터 관리

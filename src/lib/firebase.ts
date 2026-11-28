@@ -43,7 +43,7 @@ export function getFirebaseServices(): {
 export async function signInWithFirebaseGoogle(): Promise<User> {
   const { configured, auth } = getFirebaseServices();
   if (!configured || !auth) {
-    throw new Error('Firebase 환경변수(VITE_FIREBASE_*)가 설정되어 있지 않아 클라우드 로그인을 사용할 수 없습니다.');
+    throw new Error('클라우드 가족 계정이 아직 연결되어 있지 않습니다. 체험 모드 또는 로컬 초기 설정으로 이용해 주세요.');
   }
   const provider = new GoogleAuthProvider();
   const res = await signInWithPopup(auth, provider);

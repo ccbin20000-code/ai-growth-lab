@@ -13,7 +13,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { callGeminiApi } from '../../lib/geminiClient';
+import {
+  BASIC_ENGLISH_SETS,
+  BASIC_KOREAN_BANK,
+  BASIC_MATH_THINKING_BANK,
+} from '../../data/basicLearningBank';
+import { callGeminiApi, getAiErrorLabel, type AiErrorCode } from '../../lib/geminiClient';
 
 /* -------------------------------------------------------------------------- */
 /* 1. AI Korean Lab (/study/korean)                                           */
@@ -35,8 +40,10 @@ export const KoreanLabPage: React.FC = () => {
   const { activeChild, state, todayKst, recordLabActivity, saveQuizRecords, markQuizRetrySolved } = useApp();
   const [topic, setTopic] = useState(KOREAN_TOPICS[0]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [quizSet, setQuizSet] = useState<KoreanQuizSet | null>(null);
+  const [quizSource, setQuizSource] = useState<'basic' | 'ai'>('basic');
+  const [basicIdxByTopic, setBasicIdxByTopic] = useState<Record<string, number>>({});
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [submitted, setSubmitted] = useState(false);
   const [retryInputs, setRetryInputs] = useState<Record<string, string>>({});
@@ -58,6 +65,20 @@ export const KoreanLabPage: React.FC = () => {
     setLoading(false);
   };
 
+  const loadBasicKorean = () => {
+    requestIdRef.current += 1;
+    const pool = BASIC_KOREAN_BANK[topic] ?? BASIC_KOREAN_BANK['독해 지문'];
+    const curIdx = basicIdxByTopic[topic] ?? 0;
+    const chosen = pool[curIdx % pool.length];
+    setBasicIdxByTopic((prev) => ({ ...prev, [topic]: (curIdx + 1) % pool.length }));
+    setQuizSet(chosen);
+    setQuizSource('basic');
+    setSubmitted(false);
+    setAnswers({});
+    setError(null);
+    setLoading(false);
+  };
+
   const generateKorean = async () => {
     const reqId = ++requestIdRef.current;
     setLoading(true);
@@ -73,8 +94,12 @@ export const KoreanLabPage: React.FC = () => {
     if (reqId !== requestIdRef.current) return;
     if (res.ok && res.data && Array.isArray(res.data.questions)) {
       setQuizSet(res.data);
+      setQuizSource('ai');
     } else {
-      setError(res.error || '국어 문제를 불러오지 못했습니다.');
+      setError({
+        code: res.code,
+        message: res.error || '현재 AI 학습 서비스가 연결되어 있지 않습니다. 기본 학습 기능은 정상적으로 이용하실 수 있습니다.',
+      });
     }
     setLoading(false);
   };
@@ -117,15 +142,25 @@ export const KoreanLabPage: React.FC = () => {
           <h1 className="text-2xl font-bold text-[#1E293B] mt-0.5">AI 국어 연구소</h1>
           <p className="text-sm text-slate-500 mt-0.5">독해, 어휘, 맞춤법, 속담, 한자 문제를 풀고 오답노트로 다시 도전해 보세요.</p>
         </div>
-        <button
-          type="button"
-          onClick={generateKorean}
-          disabled={loading}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#60A5FA] text-white text-sm font-bold hover:bg-blue-500 disabled:opacity-50 min-h-[44px] whitespace-nowrap"
-        >
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-          AI 국어 문제 만들기
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={loadBasicKorean}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1E293B] text-white text-sm font-bold hover:bg-slate-800 min-h-[44px] whitespace-nowrap"
+          >
+            <BookOpen className="w-4 h-4" />
+            기본 국어 문제 풀기
+          </button>
+          <button
+            type="button"
+            onClick={generateKorean}
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#60A5FA] text-white text-sm font-bold hover:bg-blue-500 disabled:opacity-50 min-h-[44px] whitespace-nowrap"
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+            AI 국어 문제 만들기
+          </button>
+        </div>
       </div>
 
       {/* Topic Selector */}
@@ -148,25 +183,43 @@ export const KoreanLabPage: React.FC = () => {
         <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
+            <div>
+              <p className="text-xs font-bold text-amber-800">{getAiErrorLabel(error.code)}</p>
+              <p className="text-xs sm:text-sm mt-0.5">{error.message}</p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={generateKorean}
-            disabled={loading}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-50 min-h-[40px] shrink-0"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            다시 시도
-          </button>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={loadBasicKorean}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1E293B] text-white text-xs font-bold hover:bg-slate-800 min-h-[40px]"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              기본 문제 바로 풀기
+            </button>
+            <button
+              type="button"
+              onClick={generateKorean}
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-50 min-h-[40px]"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              다시 시도
+            </button>
+          </div>
         </div>
       )}
 
       {quizSet ? (
         <div className="rounded-3xl bg-white border border-slate-200 shadow-sm p-6 space-y-5">
-          <div>
-            <p className="text-xs font-semibold text-[#60A5FA]">{topic}</p>
-            <h2 className="text-lg font-bold text-[#1E293B] mt-0.5">{quizSet.title}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-[#60A5FA]">{topic}</p>
+              <h2 className="text-lg font-bold text-[#1E293B] mt-0.5">{quizSet.title}</h2>
+            </div>
+            <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-3 py-1 rounded-lg">
+              {quizSource === 'ai' ? 'AI 생성 문제' : '기본 학습 문제 (프로그램 제공 · AI 생성 아님)'}
+            </span>
           </div>
 
           {quizSet.passage && (
@@ -233,10 +286,20 @@ export const KoreanLabPage: React.FC = () => {
           )}
         </div>
       ) : (
-        <div className="rounded-3xl bg-white border border-slate-200 p-8 text-center space-y-2">
+        <div className="rounded-3xl bg-white border border-slate-200 p-8 text-center space-y-3">
           <BookOpen className="w-8 h-8 text-[#60A5FA] mx-auto" />
-          <p className="text-sm font-bold text-[#1E293B]">'{topic}' 유형의 'AI 국어 문제 만들기'를 눌러 보세요</p>
-          <p className="text-xs text-slate-500">Gemini AI가 {activeChild.grade} 수준에 맞는 새 지문과 퀴즈를 바로 출제합니다.</p>
+          <p className="text-sm font-bold text-[#1E293B]">'{topic}' 학습을 바로 시작해 보세요</p>
+          <p className="text-xs text-slate-500">
+            외부 AI 연결 없이도 프로그램이 기본 제공하는 국어 문제를 바로 풀고 포인트를 모을 수 있습니다.
+          </p>
+          <button
+            type="button"
+            onClick={loadBasicKorean}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1E293B] text-white text-xs font-bold hover:bg-slate-800 min-h-[40px]"
+          >
+            <BookOpen className="w-4 h-4" />
+            기본 '{topic}' 문제 불러오기 (프로그램 제공)
+          </button>
         </div>
       )}
 
@@ -318,25 +381,13 @@ interface EnglishSet {
   writingPrompt: string;
 }
 
-const DEFAULT_ENGLISH_SAMPLE: EnglishSet = {
-  themeTitle: '무대와 공연에서 쓰이는 영어 표현 (기본 체험 세트)',
-  words: [
-    { word: 'stage', koreanMeaning: '무대', exampleEn: 'I love singing on the stage.', exampleKo: '나는 무대 위에서 노래하는 것을 좋아해요.' },
-    { word: 'practice', koreanMeaning: '연습, 연습하다', exampleEn: 'I practice dancing every day.', exampleKo: '나는 매일 춤을 연습해요.' },
-    { word: 'spotlight', koreanMeaning: '스포트라이트, 조명', exampleEn: 'The spotlight shines brightly on the actor.', exampleKo: '스포트라이트가 배우 위를 환하게 비춰요.' },
-    { word: 'applause', koreanMeaning: '박수갈채', exampleEn: 'The audience gave a big applause.', exampleKo: '관객들이 큰 박수를 보내주었어요.' },
-    { word: 'confidence', koreanMeaning: '자신감', exampleEn: 'She spoke with confidence.', exampleKo: '그녀는 자신감을 가지고 말했어요.' },
-  ],
-  dialoguePrompt: 'A: What is your dream? / B: I want to be a musical actor!',
-  writingPrompt: 'Write 2 sentences in English about what you practiced today.',
-};
-
 export const EnglishLabPage: React.FC = () => {
   const { activeChild, state, todayKst, recordLabActivity, saveQuizRecords } = useApp();
   const [topic, setTopic] = useState(`${activeChild.dream} 관련 실용 영어`);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [englishSet, setEnglishSet] = useState<EnglishSet>(DEFAULT_ENGLISH_SAMPLE);
+  const [error, setError] = useState<{ code?: string; message: string } | null>(null);
+  const [basicSetIndex, setBasicSetIndex] = useState(0);
+  const [englishSet, setEnglishSet] = useState<EnglishSet>(BASIC_ENGLISH_SETS[0]);
   const [isAiGenerated, setIsAiGenerated] = useState(false);
   const [flipped, setFlipped] = useState<Record<number, boolean>>({});
   const [dictationInputs, setDictationInputs] = useState<Record<number, string>>({});
@@ -350,6 +401,17 @@ export const EnglishLabPage: React.FC = () => {
     utter.lang = 'en-US';
     utter.rate = 0.9;
     window.speechSynthesis.speak(utter);
+  };
+
+  const handleLoadNextBasicSet = () => {
+    const nextIdx = (basicSetIndex + 1) % BASIC_ENGLISH_SETS.length;
+    setBasicSetIndex(nextIdx);
+    setEnglishSet(BASIC_ENGLISH_SETS[nextIdx]);
+    setIsAiGenerated(false);
+    setError(null);
+    setFlipped({});
+    setDictationChecked(false);
+    setDictationInputs({});
   };
 
   const handleGenerate = async () => {
@@ -366,7 +428,10 @@ export const EnglishLabPage: React.FC = () => {
       setEnglishSet(res.data);
       setIsAiGenerated(true);
     } else {
-      setError(res.error || '영어 학습 세트를 생성하지 못했습니다.');
+      setError({
+        code: res.code,
+        message: res.error || '영어 학습 세트를 생성하지 못했습니다.',
+      });
     }
     setLoading(false);
   };
@@ -407,7 +472,7 @@ export const EnglishLabPage: React.FC = () => {
           <p className="text-sm text-slate-500 mt-0.5">단어 암기 카드, 발음 듣기, 받아쓰기 퀴즈, 짧은 영작까지 한 번에 연습해요.</p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <input
             type="text"
             value={topic}
@@ -415,6 +480,14 @@ export const EnglishLabPage: React.FC = () => {
             placeholder="주제 입력"
             className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white w-44"
           />
+          <button
+            type="button"
+            onClick={handleLoadNextBasicSet}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 min-h-[42px] whitespace-nowrap"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            기본 단어 세트 바꾸기 ({basicSetIndex + 1}/{BASIC_ENGLISH_SETS.length})
+          </button>
           <button
             type="button"
             onClick={handleGenerate}
@@ -430,7 +503,10 @@ export const EnglishLabPage: React.FC = () => {
       {error && (
         <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{error} (아래 기본 체험 세트로 발음 듣기와 퀴즈를 바로 연습하실 수 있습니다.)</span>
+          <div className="space-y-0.5">
+            <p className="font-bold">AI 기능 안내 · {getAiErrorLabel(error.code)}</p>
+            <p>{error.message} 아래 기본 학습 세트로 발음 듣기와 받아쓰기를 바로 연습하실 수 있습니다.</p>
+          </div>
         </div>
       )}
 
@@ -438,7 +514,9 @@ export const EnglishLabPage: React.FC = () => {
       <section className="rounded-3xl bg-white border border-slate-200 shadow-sm p-5 space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-xs text-slate-500">{isAiGenerated ? 'Gemini AI 맞춤 생성' : '기본 제공 체험 단어 세트'}</p>
+            <p className="text-xs text-slate-500">
+              {isAiGenerated ? 'AI 생성 맞춤 단어 세트' : '기본 학습 세트 (프로그램 제공 · AI 생성 아님)'}
+            </p>
             <h2 className="text-base font-bold text-[#1E293B]">{englishSet.themeTitle}</h2>
           </div>
           <Languages className="w-5 h-5 text-[#34D399]" />
@@ -599,11 +677,13 @@ export const MathLabPage: React.FC = () => {
   const [arithInputs, setArithInputs] = useState<Record<number, string>>({});
   const [arithGraded, setArithGraded] = useState(false);
 
-  // Part B: Gemini AI Thinking / Concept problem with progressive step hints
+  // Part B: Thinking / Concept problem with progressive step hints
   const [aiTopic, setAiTopic] = useState('사고력 수학');
   const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<{ code?: string; message: string } | null>(null);
   const [aiProblem, setAiProblem] = useState<AiMathProblem | null>(null);
+  const [mathProblemSource, setMathProblemSource] = useState<'basic' | 'ai'>('basic');
+  const [basicMathIdx, setBasicMathIdx] = useState(0);
   const [revealedHints, setRevealedHints] = useState(0);
   const [showSolution, setShowSolution] = useState(false);
   const [aiAttempt, setAiAttempt] = useState('');
@@ -612,6 +692,19 @@ export const MathLabPage: React.FC = () => {
     () => state.quiz_records.filter((q) => q.childId === activeChild.id && q.subject === 'math' && !q.isCorrect && !q.retriedSolved),
     [state.quiz_records, activeChild.id]
   );
+
+  const loadBasicMathProblem = () => {
+    const matching = BASIC_MATH_THINKING_BANK.filter((p) => p.topic === aiTopic);
+    const pool = matching.length > 0 ? matching : BASIC_MATH_THINKING_BANK;
+    const chosen = pool[basicMathIdx % pool.length];
+    setBasicMathIdx((i) => i + 1);
+    setAiProblem(chosen);
+    setMathProblemSource('basic');
+    setRevealedHints(0);
+    setShowSolution(false);
+    setAiAttempt('');
+    setAiError(null);
+  };
 
   const resetArith = (mode: 'basic' | 'gugudan' | 'mixed') => {
     setArithMode(mode);
@@ -639,7 +732,7 @@ export const MathLabPage: React.FC = () => {
     saveQuizRecords(records);
     recordLabActivity({
       category: 'math',
-      title: 'AI 수학 연구소 · 연산 5문제',
+      title: '수학 연구소 · 연산 5문제',
       minutes: 10,
       gp: state.app_settings.pointPolicy.math,
       source: 'math_lab',
@@ -661,8 +754,12 @@ export const MathLabPage: React.FC = () => {
     });
     if (res.ok && res.data) {
       setAiProblem(res.data);
+      setMathProblemSource('ai');
     } else {
-      setAiError(res.error || '수학 사고력 문제를 불러오지 못했습니다.');
+      setAiError({
+        code: res.code,
+        message: res.error || '현재 AI 학습 서비스가 연결되어 있지 않습니다. 기본 학습 기능은 정상적으로 이용하실 수 있습니다.',
+      });
     }
     setAiLoading(false);
   };
@@ -760,7 +857,7 @@ export const MathLabPage: React.FC = () => {
             <h2 className="text-base font-bold text-[#1E293B]">AI 사고력 · 개념 · 유사 문제 (단계별 힌트)</h2>
             <p className="text-xs text-slate-500">정답을 바로 보여주지 않고 1~3단계 힌트로 스스로 해결해 봅니다.</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <select
               value={aiTopic}
               onChange={(e) => {
@@ -780,6 +877,13 @@ export const MathLabPage: React.FC = () => {
             </select>
             <button
               type="button"
+              onClick={loadBasicMathProblem}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1E293B] text-white text-xs font-bold hover:bg-slate-800 min-h-[40px]"
+            >
+              기본 사고력 문제
+            </button>
+            <button
+              type="button"
               onClick={generateAiMath}
               disabled={aiLoading}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#8B5CF6] text-white text-xs font-bold hover:bg-violet-600 disabled:opacity-50 min-h-[40px]"
@@ -791,15 +895,32 @@ export const MathLabPage: React.FC = () => {
         </div>
 
         {aiError && (
-          <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{aiError}</span>
+          <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-amber-800">{getAiErrorLabel(aiError.code)}</p>
+                <p className="mt-0.5">{aiError.message}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={loadBasicMathProblem}
+              className="px-3 py-1.5 rounded-xl bg-[#1E293B] text-white font-bold text-xs shrink-0"
+            >
+              기본 사고력 문제 풀기
+            </button>
           </div>
         )}
 
         {aiProblem && (
           <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200 p-5 space-y-4">
-            <h3 className="text-sm font-bold text-[#1E293B]">{aiProblem.title}</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#1E293B]">{aiProblem.title}</h3>
+              <span className="text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 px-2.5 py-1 rounded-lg">
+                {mathProblemSource === 'ai' ? 'AI 생성 문제' : '기본 학습 문제 (프로그램 제공 · AI 생성 아님)'}
+              </span>
+            </div>
             <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">{aiProblem.problem}</p>
 
             <input
