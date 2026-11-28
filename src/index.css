@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --color-brand: #8B5CF6;
+    --color-brand-soft: #EDE9FE;
+    --color-canvas: #F8FAFC;
+    --color-gold: #FBBF24;
+    --color-growth: #22C55E;
+    --color-korean: #60A5FA;
+    --color-english: #34D399;
+    --color-math: #FB923C;
+    --color-arts: #F472B6;
+    --color-ink: #1E293B;
+  }
+
+  html {
+    font-family: 'Pretendard Variable', 'Pretendard', 'Noto Sans KR', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #1E293B;
+    background-color: #F8FAFC;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+}
+
+.font-display {
+  font-family: 'Plus Jakarta Sans', 'Pretendard Variable', 'Noto Sans KR', sans-serif;
+}
+
+.font-num {
+  font-family: 'JetBrains Mono', 'Pretendard Variable', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe bottom spacing for mobile bottom nav */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Print / PDF styling for Growth Reports */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  body {
+    background: #FFFFFF !important;
+    color: #1E293B !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-card {
+    box-shadow: none !important;
+    border: 1px solid #CBD5E1 !important;
+    break-inside: avoid;
+  }
+}
